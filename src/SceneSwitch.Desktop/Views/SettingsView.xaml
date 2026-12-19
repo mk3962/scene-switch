@@ -1,0 +1,78 @@
+<UserControl x:Class="SceneSwitch.Desktop.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:SceneSwitch.Desktop.Converters"
+             FontFamily="Segoe UI, Microsoft YaHei UI"
+             Foreground="{DynamicResource TextPrimaryBrush}">
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+        <conv:BoolToBrushConverter x:Key="StatusBrush" TrueBrush="{StaticResource DangerBrush}" FalseBrush="{StaticResource SuccessBrush}" />
+        <conv:BoolToBrushConverter x:Key="HotkeyBrush" TrueBrush="{StaticResource SuccessBrush}" FalseBrush="{StaticResource DangerBrush}" />
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+        <StackPanel>
+            <TextBlock Text="设置与托盘" Style="{DynamicResource PageTitleStyle}" />
+            <TextBlock Text="路径、配置重载、全局热键与开机自启；托盘常驻与全局热键由 SceneSwitch.Desktop 接管。" Style="{DynamicResource SecondaryTextStyle}" Margin="0,0,0,16" />
+
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="路径" Style="{DynamicResource SectionTitleStyle}" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,4"><Run Text="当前配置路径: " Foreground="{DynamicResource TextSecondaryBrush}" /><Run Text="{Binding ConfigPath, Mode=OneWay}" /></TextBlock>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,10"><Run Text="当前日志路径: " Foreground="{DynamicResource TextSecondaryBrush}" /><Run Text="{Binding LogPath, Mode=OneWay}" /></TextBlock>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="打开配置目录" Command="{Binding OpenConfigDirectoryCommand}" Margin="0,0,8,0" />
+                        <Button Content="打开日志目录" Command="{Binding OpenLogDirectoryCommand}" Margin="0,0,8,0" />
+                        <Button Content="重新加载配置" Command="{Binding ReloadConfigCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="全局热键" Style="{DynamicResource SectionTitleStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="切换到卧室办公" VerticalAlignment="Center" Margin="0,0,0,8" ToolTip="switch_bedroom" />
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding SwitchBedroomHotkey, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="切换到客厅游戏" VerticalAlignment="Center" Margin="0,0,0,8" ToolTip="switch_livingroom" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SwitchLivingroomHotkey, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="安全确认热键" VerticalAlignment="Center" Margin="0,0,0,8" ToolTip="confirm_pending" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding ConfirmPendingHotkey, UpdateSourceTrigger=PropertyChanged}" Width="240" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding HotkeyValidationMessage}" TextWrapping="Wrap"
+                                   Foreground="{Binding HotkeysValid, Converter={StaticResource HotkeyBrush}}" />
+                    </Grid>
+                    <Button Content="校验并保存热键" Style="{DynamicResource PrimaryButtonStyle}" Command="{Binding SaveHotkeysCommand}"
+                            HorizontalAlignment="Left" Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="开机自启" Style="{DynamicResource SectionTitleStyle}" />
+                    <TextBlock Text="{Binding AutostartStatusMessage}" Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                    <Button Content="{Binding AutostartButtonText}" Command="{Binding ToggleAutostartCommand}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                    <TextBlock Text="仅在点击按钮时写入或移除 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 下的 SceneSwitch 值；默认不自动开启。" Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{DynamicResource CardBorderStyle}">
+                <StackPanel>
+                    <TextBlock Text="只读提示" Style="{DynamicResource SectionTitleStyle}" />
+                    <TextBlock Text="显示切换仅会话级生效（SDC_SAVE_TO_DATABASE 关闭）" Foreground="{DynamicResource WarningBrush}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding PendingConfirmText}" Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" Margin="0,10,0,0"
+                               Foreground="{Binding StatusIsError, Converter={StaticResource StatusBrush}}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

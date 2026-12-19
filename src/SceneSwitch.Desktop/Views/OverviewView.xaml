@@ -1,0 +1,101 @@
+<UserControl x:Class="SceneSwitch.Desktop.Views.OverviewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:SceneSwitch.Desktop.Converters"
+             xmlns:vm="clr-namespace:SceneSwitch.Desktop.ViewModels"
+             FontFamily="Segoe UI, Microsoft YaHei UI"
+             Foreground="{DynamicResource TextPrimaryBrush}">
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+        <conv:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True" />
+        <conv:BoolToBrushConverter x:Key="BannerBrush" TrueBrush="{StaticResource DangerBrush}" FalseBrush="{StaticResource SuccessBrush}" />
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24">
+        <StackPanel>
+            <TextBlock Text="总览" Style="{DynamicResource PageTitleStyle}" />
+            <TextBlock Text="查看配置中的全部场景、只读硬件快照与最近一次预演 / 切换结果。" Style="{DynamicResource SecondaryTextStyle}" Margin="0,0,0,16" />
+
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16"
+                    Visibility="{Binding HasBanner, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding BannerTitle}" FontWeight="SemiBold" FontSize="14"
+                               Foreground="{Binding BannerIsError, Converter={StaticResource BannerBrush}}" />
+                    <TextBlock Text="{Binding BannerDetail}" Style="{DynamicResource SecondaryTextStyle}"
+                               TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="当前硬件快照（只读）" Style="{DynamicResource SectionTitleStyle}" />
+                        <TextBlock Style="{DynamicResource SecondaryTextStyle}" Margin="0,2,0,2">
+                            <Run Text="当前推断场景: " /><Run Text="{Binding InferredSceneText, Mode=OneWay}" Foreground="{DynamicResource AccentLightBrush}" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding DisplaySummary}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <TextBlock Text="{Binding AudioSummary}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding SteamSummary}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding SnapshotStatus}" Style="{DynamicResource SecondaryTextStyle}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="刷新快照" VerticalAlignment="Top" Margin="16,0,0,0"
+                            Style="{DynamicResource SecondaryButtonStyle}" Command="{Binding RefreshSnapshotCommand}" />
+                </Grid>
+            </Border>
+
+            <Border Background="#332A1E" BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,16"
+                    Visibility="{Binding HasBusyText, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="{Binding BusyText}" Foreground="{DynamicResource WarningBrush}" FontWeight="SemiBold" />
+            </Border>
+
+            <TextBlock Text="全部场景" Style="{DynamicResource SectionTitleStyle}" />
+            <TextBlock Text="{Binding EmptyScenesMessage}" Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,0,0,12"
+                       Visibility="{Binding HasScenes, Converter={StaticResource InverseBoolToVisibility}}" />
+            <ItemsControl ItemsSource="{Binding SceneCards}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:SceneCardViewModel}">
+                        <Border Style="{DynamicResource CardBorderStyle}" Width="360" Margin="0,0,16,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="16" FontWeight="SemiBold" />
+                                    <Border Background="#1F3A2E" CornerRadius="4" Padding="6,2" Margin="10,0,0,0"
+                                            Visibility="{Binding IsSatisfied, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Text="{Binding MatchBadgeText}" Foreground="{DynamicResource SuccessBrush}" FontSize="11" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="{Binding Subtitle}" Style="{DynamicResource SecondaryTextStyle}" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding ConfirmText}" Style="{DynamicResource SecondaryTextStyle}" Margin="0,2,0,0" />
+                                <TextBlock Text="{Binding HotkeyText}" Style="{DynamicResource SecondaryTextStyle}" Margin="0,2,0,0"
+                                           Visibility="{Binding HasHotkey, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Text="{Binding DisplayText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <TextBlock Text="{Binding AudioText}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Content="预演" Style="{DynamicResource SecondaryButtonStyle}"
+                                            Command="{Binding DryRunCommand}" Margin="0,0,8,0" />
+                                    <Button Content="切换至此场景" Style="{DynamicResource PrimaryButtonStyle}"
+                                            Command="{Binding SwitchCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,4,0,0">
+                <StackPanel>
+                    <TextBlock Text="路径" Style="{DynamicResource SectionTitleStyle}" />
+                    <TextBlock TextWrapping="Wrap" Style="{DynamicResource SecondaryTextStyle}"><Run Text="配置: " /><Run Text="{Binding ConfigPath, Mode=OneWay}" /></TextBlock>
+                    <TextBlock TextWrapping="Wrap" Style="{DynamicResource SecondaryTextStyle}"><Run Text="日志: " /><Run Text="{Binding LogPath, Mode=OneWay}" /></TextBlock>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

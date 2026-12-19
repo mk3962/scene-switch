@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "defaults": {
+    "confirm_timeout_secs": 15,
+    "audio_wait_timeout_secs": 8,
+    "ignore_display_drivers": [
+      "Virtual Display Driver"
+    ]
+  },
+  "hotkeys": {
+    "switch_bedroom": "Ctrl+Alt+1",
+    "switch_livingroom": "Ctrl+Alt+2",
+    "confirm_pending": "Ctrl+Alt+Enter"
+  },
+  "scenes": {
+    "bedroom-office": {
+      "display_name": "卧室办公",
+      "require_confirm": false,
+      "confirm_timeout_secs": null,
+      "displays": [
+        {
+          "match": {
+            "edid_key": "CMT2705",
+            "friendly_name": "GM27-CQS",
+            "monitor_path": "\\\\?\\DISPLAY#CMT2705#7&00000000&0&UID512#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
+          },
+          "primary": true,
+          "width": 2560,
+          "height": 1440,
+          "refresh_hz": 170,
+          "pos_x": 0,
+          "pos_y": 0,
+          "rotation_deg": 0,
+          "dpi_percent": 150
+        },
+        {
+          "match": {
+            "edid_key": "IPSFFFF",
+            "friendly_name": "HDMI",
+            "monitor_path": "\\\\?\\DISPLAY#IPSFFFF#7&00000000&0&UID520#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
+          },
+          "primary": false,
+          "width": 1920,
+          "height": 1080,
+          "refresh_hz": 75,
+          "pos_x": 2560,
+          "pos_y": 0,
+          "rotation_deg": 270,
+          "dpi_percent": 125
+        }
+      ],
+      "audio": {
+        "match": {
+          "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+          "friendly_name_core": "扬声器",
+          "adapter_name": "High Definition Audio Device"
+        },
+        "set_communications_role": true,
+        "volume_percent": null
+      },
+      "steam": {
+        "big_picture": "exit_without_killing_games"
+      }
+    },
+    "livingroom-game": {
+      "display_name": "客厅游戏",
+      "require_confirm": true,
+      "confirm_timeout_secs": 15,
+      "displays": [
+        {
+          "match": {
+            "edid_key": "XMD00EA",
+            "friendly_name": "Mi TV",
+            "monitor_path": "\\\\?\\DISPLAY#XMD00EA#7&00000000&0&UID521#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
+          },
+          "primary": true,
+          "width": 4096,
+          "height": 2160,
+          "refresh_hz": 60,
+          "pos_x": 0,
+          "pos_y": 0,
+          "rotation_deg": 0,
+          "dpi_percent": 300
+        }
+      ],
+      "audio": {
+        "match": {
+          "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+          "friendly_name_core": "Mi TV",
+          "adapter_name": "AMD High Definition Audio Device"
+        },
+        "set_communications_role": true,
+        "volume_percent": null
+      },
+      "steam": {
+        "big_picture": "open"
+      }
+    }
+  }
+}

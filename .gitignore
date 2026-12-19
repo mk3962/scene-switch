@@ -1,0 +1,28 @@
+# ---- 通用临时与生成物（与 closeout.mjs 对齐：tmp/ 7 天 TTL、.dsh-progress/ 30 天）----
+tmp/*
+!tmp/.gitkeep
+.dsh-progress/
+_quarantine/*
+!_quarantine/.gitkeep
+node_modules/
+bin/
+obj/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+cache/
+*.log
+
+# ---- 常见临时 / 敏感文件 ----
+*.tmp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 注意：.agents/skills/ 一律不忽略。
