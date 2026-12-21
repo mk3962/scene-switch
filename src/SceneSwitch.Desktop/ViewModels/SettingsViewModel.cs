@@ -13,6 +13,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly MainViewModel _main;
     private readonly DesktopAppServices _services;
     private readonly IAutostartService _autostart;
+    private readonly Func<string?> _resolveExecutablePath;
     private string _switchBedroomHotkey = string.Empty;
     private string _switchLivingroomHotkey = string.Empty;
     private string _confirmPendingHotkey = string.Empty;
@@ -26,14 +27,19 @@ public sealed class SettingsViewModel : ObservableObject
     private string _logPath = string.Empty;
     private string _pendingConfirmText = string.Empty;
     private bool _isBusy;
+    private bool _autostartNeedsRepair;
 
-    public SettingsViewModel(MainViewModel main, DesktopAppServices services)
+    public SettingsViewModel(
+        MainViewModel main,
+        DesktopAppServices services,
+        Func<string?>? resolveExecutablePath = null)
     {
         ArgumentNullException.ThrowIfNull(main);
         ArgumentNullException.ThrowIfNull(services);
         _main = main;
         _services = services;
         _autostart = services.AutostartService;
+        _resolveExecutablePath = resolveExecutablePath ?? (() => Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName);
         _configPath = services.ConfigPath;
         _logPath = services.LogPath;
         _pendingConfirmText = FormatPendingConfirm(services.ConfirmationPrompt);
@@ -43,6 +49,7 @@ public sealed class SettingsViewModel : ObservableObject
         ReloadConfigCommand = new AsyncRelayCommand(ReloadConfigAsync, () => !IsBusy);
         SaveHotkeysCommand = new AsyncRelayCommand(SaveHotkeysAsync, () => !IsBusy && HotkeysValid);
         ToggleAutostartCommand = new RelayCommand(ToggleAutostart, () => !IsBusy);
+        RepairAutostartCommand = new RelayCommand(RepairAutostart, () => !IsBusy && AutostartNeedsRepair);
     }
 
     public RelayCommand OpenConfigDirectoryCommand { get; }
@@ -54,6 +61,21 @@ public sealed class SettingsViewModel : ObservableObject
     public AsyncRelayCommand SaveHotkeysCommand { get; }
 
     public RelayCommand ToggleAutostartCommand { get; }
+
+    public RelayCommand RepairAutostartCommand { get; }
+
+    /// <summary>True when the enabled autostart entry lacks --minimized or points at another executable.</summary>
+    public bool AutostartNeedsRepair
+    {
+        get => _autostartNeedsRepair;
+        private set
+        {
+            if (SetProperty(ref _autostartNeedsRepair, value))
+            {
+                RepairAutostartCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
 
     public string ConfigPath { get => _configPath; private set => SetProperty(ref _configPath, value); }
 
@@ -124,7 +146,17 @@ public sealed class SettingsViewModel : ObservableObject
 
     public string PendingConfirmText { get => _pendingConfirmText; private set => SetProperty(ref _pendingConfirmText, value); }
 
-    public bool IsBusy { get => _isBusy; private set => SetProperty(ref _isBusy, value); }
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set
+        {
+            if (SetProperty(ref _isBusy, value))
+            {
+                RepairAutostartCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
 
     /// <summary>Refreshes editable fields from the active configuration and registry state.</summary>
     public void RefreshFromConfig()
@@ -153,14 +185,64 @@ public sealed class SettingsViewModel : ObservableObject
         {
             AutostartEnabled = _autostart.IsEnabled();
             var command = _autostart.GetCommand();
-            AutostartStatusMessage = AutostartEnabled
-                ? $"当前已启用（HKCU\\...\\Run -> {command}）"
-                : "当前未启用（默认不自动开启；HKCU\\...\\Run 无 SceneSwitch 值）";
+            var assessment = AutostartCommandInspector.Inspect(command, _resolveExecutablePath());
+            AutostartEnabled = assessment.IsEnabled;
+            if (!assessment.IsEnabled)
+            {
+                AutostartNeedsRepair = false;
+                AutostartStatusMessage = "当前未启用（默认不自动开启；HKCU\\...\\Run 无 SceneSwitch 值）";
+            }
+            else if (!assessment.NeedsRepair)
+            {
+                AutostartNeedsRepair = false;
+                AutostartStatusMessage = $"当前已启用静默自启（HKCU\\...\\Run -> {command}）";
+            }
+            else
+            {
+                AutostartNeedsRepair = true;
+                var reasons = new List<string>();
+                if (!assessment.HasMinimizedFlag)
+                {
+                    reasons.Add("缺少 --minimized 参数");
+                }
+
+                if (!assessment.MatchesCurrentExecutable)
+                {
+                    reasons.Add($"路径与当前程序不一致（注册为 {assessment.RegisteredExecutablePath}）");
+                }
+
+                AutostartStatusMessage = $"当前已启用但需修复：{string.Join("；", reasons)}。请点击「修复为静默自启」将 HKCU\\...\\Run 覆盖为当前程序的 --minimized 静默启动。";
+            }
         }
         catch (Exception ex)
         {
             AutostartEnabled = false;
+            AutostartNeedsRepair = false;
             AutostartStatusMessage = $"读取自启状态失败: {ex.Message}";
+        }
+    }
+
+    private void RepairAutostart()
+    {
+        try
+        {
+            var exePath = _resolveExecutablePath();
+            if (string.IsNullOrWhiteSpace(exePath))
+            {
+                SetStatus("无法确定当前可执行文件路径，未修复开机自启。", isError: true);
+                return;
+            }
+
+            _autostart.Enable(exePath, WindowsRegistryAutostartService.SilentLaunchArgument);
+            SetStatus($"已修复为静默自启（HKCU\\...\\Run -> {_autostart.GetCommand()}）。", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"修复开机自启失败: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            RefreshAutostartState();
         }
     }
 
@@ -193,15 +275,15 @@ public sealed class SettingsViewModel : ObservableObject
             }
             else
             {
-                var exePath = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName;
+                var exePath = _resolveExecutablePath();
                 if (string.IsNullOrWhiteSpace(exePath))
                 {
                     SetStatus("无法确定当前可执行文件路径，未写入开机自启。", isError: true);
                     return;
                 }
 
-                var arguments = _main.Services.Minimized ? "--minimized" : null;
-                _autostart.Enable(exePath, arguments);
+                // Autostart always launches silently in the background tray; the flag no longer depends on this run's mode.
+                _autostart.Enable(exePath, WindowsRegistryAutostartService.SilentLaunchArgument);
                 SetStatus($"已开启开机自启（HKCU\\...\\Run -> {_autostart.GetCommand()}）。", isError: false);
             }
         }

@@ -29,6 +29,8 @@ public partial class App : System.Windows.Application
     private readonly Dictionary<int, string> _sceneByHotkeyId = new();
     private readonly List<int> _ownedSwitchHotkeyIds = new();
     private bool _isExiting;
+    private bool _isSilentLaunch;
+    private DesktopStartupLogger _startupLogger = new(DesktopStartupLogger.ResolveLogPath(null));
 
     /// <summary>True once startup finished wiring the tray host so exit logic can tear it down.</summary>
     internal bool HasTrayHost => _trayHost is not null;
@@ -37,6 +39,10 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
+        _isSilentLaunch = DesktopStartupLogger.ContainsMinimizedFlag(e.Args);
+        _startupLogger = new DesktopStartupLogger(
+            DesktopStartupLogger.ResolveLogPath(DesktopStartupLogger.TryExtractLogFileArg(e.Args)));
+
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -44,11 +50,16 @@ public partial class App : System.Windows.Application
         var parseResult = DesktopLaunchOptionsParser.Parse(e.Args);
         if (!parseResult.Success || parseResult.Options is null)
         {
-            MessageBox.Show(
-                $"启动参数无效: {parseResult.Error}\n\n用法: SceneSwitch.Desktop [--config <路径>] [--log-file <路径>] [--minimized]",
-                "SceneSwitch",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            _startupLogger.Write("ERROR", $"启动参数无效: {parseResult.Error}");
+            if (!_isSilentLaunch)
+            {
+                MessageBox.Show(
+                    $"启动参数无效: {parseResult.Error}\n\n用法: SceneSwitch.Desktop [--config <路径>] [--log-file <路径>] [--minimized]",
+                    "SceneSwitch",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+
             Shutdown(2);
             return;
         }
@@ -61,11 +72,16 @@ public partial class App : System.Windows.Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                $"无法创建单实例互斥锁 '{SingleInstanceGuard.DefaultMutexName}': {ex.Message}",
-                "SceneSwitch",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            _startupLogger.Write("ERROR", $"无法创建单实例互斥锁 '{SingleInstanceGuard.DefaultMutexName}'", ex);
+            if (!_isSilentLaunch)
+            {
+                MessageBox.Show(
+                    $"无法创建单实例互斥锁 '{SingleInstanceGuard.DefaultMutexName}': {ex.Message}",
+                    "SceneSwitch",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+
             Shutdown(1);
             return;
         }
@@ -73,6 +89,13 @@ public partial class App : System.Windows.Application
         if (!guard.IsAcquired)
         {
             guard.Dispose();
+            if (_isSilentLaunch)
+            {
+                _startupLogger.Write("INFO", "检测到已有 SceneSwitch 实例在运行，静默启动退出。");
+                Shutdown(0);
+                return;
+            }
+
             MessageBox.Show(
                 "SceneSwitch 已在运行（共享单实例 'Local\\SceneSwitch.Tray'）。\n\n请使用现有托盘图标或主窗口；如需重启，请先在托盘菜单选择「退出」。",
                 "SceneSwitch",
@@ -92,6 +115,7 @@ public partial class App : System.Windows.Application
             _hotkeyHost.HotkeyPressed += OnHotkeyPressed;
 
             var services = new DesktopAppServices(parseResult.Options, examplePath, _hotkeyHost);
+            _startupLogger = new DesktopStartupLogger(DesktopStartupLogger.ResolveLogPath(services.LogPath));
             _viewModel = new MainViewModel(services);
             _window = new MainWindow(_viewModel);
             _window.HiddenToTray += OnWindowHiddenToTray;
@@ -114,16 +138,25 @@ public partial class App : System.Windows.Application
 
             if (parseResult.Options.Minimized)
             {
-                _trayHost.ShowBalloon("SceneSwitch 已启动", "已在后台托盘驻留，双击托盘图标或使用全局热键切换场景。", false);
+                _startupLogger.Write("INFO", "静默启动完成，已驻留后台托盘。");
             }
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
-                $"启动 SceneSwitch.Desktop 失败: {ex.Message}",
-                "SceneSwitch",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            _startupLogger.Write("ERROR", "启动 SceneSwitch.Desktop 失败", ex);
+            if (_isSilentLaunch)
+            {
+                TryShowErrorBalloon($"启动 SceneSwitch.Desktop 失败: {ex.Message}");
+            }
+            else
+            {
+                MessageBox.Show(
+                    $"启动 SceneSwitch.Desktop 失败: {ex.Message}",
+                    "SceneSwitch",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+
             ExitApplication();
         }
     }
@@ -159,7 +192,9 @@ public partial class App : System.Windows.Application
         RegisterSwitchHotkey(LivingroomHotkeyName, LivingroomSceneId, config.Hotkeys.SwitchLivingroom, warnings);
         if (warnings.Count > 0)
         {
-            _trayHost?.ShowBalloon("SceneSwitch 热键告警", string.Join(" ", warnings), true);
+            var warningText = string.Join(" ", warnings);
+            _startupLogger.Write("WARN", $"热键告警: {warningText}");
+            _trayHost?.ShowBalloon("SceneSwitch 热键告警", warningText, true);
         }
     }
 
@@ -302,20 +337,85 @@ public partial class App : System.Windows.Application
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        ShowFriendlyError("界面线程发生未处理异常", e.Exception);
+        ReportUnhandledError("界面线程发生未处理异常", e.Exception);
         e.Handled = true;
     }
 
     private void OnDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
         var exception = e.ExceptionObject as Exception;
-        Dispatcher.Invoke(() => ShowFriendlyError("后台线程发生未处理异常", exception));
+        _startupLogger.Write("ERROR", "后台线程发生未处理异常", exception);
+        if (_isSilentLaunch)
+        {
+            TryShowErrorBalloon($"后台线程发生未处理异常: {exception?.Message ?? "未知错误"}");
+            return;
+        }
+
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() => ShowFriendlyError("后台线程发生未处理异常", exception)));
+        }
+        catch (Exception)
+        {
+            // The dispatcher may already be shutting down; ignore.
+        }
     }
 
     private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
     {
         e.SetObserved();
-        Dispatcher.Invoke(() => ShowFriendlyError("后台任务发生未观察异常", e.Exception));
+        _startupLogger.Write("ERROR", "后台任务发生未观察异常", e.Exception);
+        if (_isSilentLaunch)
+        {
+            TryShowErrorBalloon($"后台任务发生未观察异常: {e.Exception?.Message ?? "未知错误"}");
+            return;
+        }
+
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() => ShowFriendlyError("后台任务发生未观察异常", e.Exception)));
+        }
+        catch (Exception)
+        {
+            // The dispatcher may already be shutting down; ignore.
+        }
+    }
+
+    private void ReportUnhandledError(string title, Exception? exception)
+    {
+        _startupLogger.Write("ERROR", title, exception);
+        if (_isSilentLaunch)
+        {
+            TryShowErrorBalloon($"{title}: {exception?.Message ?? "未知错误"}");
+            return;
+        }
+
+        ShowFriendlyError(title, exception);
+    }
+
+    private void TryShowErrorBalloon(string message)
+    {
+        try
+        {
+            var trayHost = _trayHost;
+            if (trayHost is null)
+            {
+                return;
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                trayHost.ShowBalloon("SceneSwitch 异常", message, true);
+            }
+            else
+            {
+                Dispatcher.BeginInvoke(new Action(() => trayHost.ShowBalloon("SceneSwitch 异常", message, true)));
+            }
+        }
+        catch (Exception)
+        {
+            // Never let error reporting throw or block startup/shutdown paths.
+        }
     }
 
     private static void ShowFriendlyError(string title, Exception? exception)

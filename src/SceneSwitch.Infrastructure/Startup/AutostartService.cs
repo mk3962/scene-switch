@@ -76,6 +76,9 @@ public sealed class WindowsRegistryAutostartService : IAutostartService
     /// <summary>Value name under <see cref="RunKeyPath"/> used by SceneSwitch.</summary>
     public const string DefaultValueName = "SceneSwitch";
 
+    /// <summary>Command-line switch that starts the desktop app hidden in the background tray.</summary>
+    public const string SilentLaunchArgument = "--minimized";
+
     private readonly IAutostartRegistryStore _store;
     private readonly string _valueName;
 

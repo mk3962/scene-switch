@@ -59,8 +59,12 @@
                 <StackPanel>
                     <TextBlock Text="开机自启" Style="{DynamicResource SectionTitleStyle}" />
                     <TextBlock Text="{Binding AutostartStatusMessage}" Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                    <Button Content="{Binding AutostartButtonText}" Command="{Binding ToggleAutostartCommand}" HorizontalAlignment="Left" Margin="0,10,0,0" />
-                    <TextBlock Text="仅在点击按钮时写入或移除 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 下的 SceneSwitch 值；默认不自动开启。" Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="{Binding AutostartButtonText}" Command="{Binding ToggleAutostartCommand}" Margin="0,0,8,0" />
+                        <Button Content="修复为静默自启" Command="{Binding RepairAutostartCommand}"
+                                Visibility="{Binding AutostartNeedsRepair, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                    <TextBlock Text="仅在点击按钮时写入或移除 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 下的 SceneSwitch 值；默认不自动开启。开启或修复都会写入 --minimized，使程序静默启动并驻留后台托盘。" Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
                 </StackPanel>
             </Border>
 

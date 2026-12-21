@@ -6,7 +6,7 @@ Windows 11 双环境一键切换器——在**卧室双屏键鼠办公**与**客
 
 ## 下载与免安装使用
 
-1. 前往本仓库 **Releases** 页面下载 `SceneSwitch-Desktop-v2.1.0-win-x64-portable.zip`（独立免安装包，已内置 `.NET 10` 运行时，**无需预先安装 .NET**）。
+1. 前往本仓库 **Releases** 页面下载 `SceneSwitch-Desktop-v2.2.0-win-x64-portable.zip`（独立免安装包，已内置 `.NET 10` 运行时，**无需预先安装 .NET**）。
 2. 解压到任意可写目录，双击运行 `SceneSwitch.Desktop.exe`。
 3. 首次启动若未检测到配置文件（默认位于 `%LOCALAPPDATA%\scene-switch\scenes.json`），界面顶部会提供引导按钮：
    - **复制示例配置**：复制随包附带的 `docs/examples/scenes.example.json`；
@@ -21,7 +21,7 @@ Windows 11 双环境一键切换器——在**卧室双屏键鼠办公**与**客
 
 - `--config <path>`：覆盖默认配置路径 `%LOCALAPPDATA%\scene-switch\scenes.json`。
 - `--log-file <path>`：覆盖默认切换日志路径 `%LOCALAPPDATA%\scene-switch\logs\transitions.jsonl`。
-- `--minimized`：启动后直接静默驻留托盘（开机自启默认使用此参数）。
+- `--minimized`：静默启动并驻留托盘（无主窗口、无启动气泡、单实例冲突静默退出，异常写入 `desktop-startup.log` 并以非阻塞托盘告警提示；开机自启默认始终写入此参数）。
 
 ## 核心特性
 
@@ -39,7 +39,7 @@ Windows 11 双环境一键切换器——在**卧室双屏键鼠办公**与**客
   - **总览**：一键预演（Dry-Run）、一键切换、查看实时硬件快照；
   - **场景配置**：从已有显示器列表直接选择添加（自动填入物理参数），音频配置精简为「声音设备下拉 + 目标音量」；
   - **切换历史**：读取 `transitions.jsonl`，按场景/结果筛选并查看每步耗时与告警；
-  - **设置与托盘**：自定义全局热键、单实例互斥、可选开机自启（仅写入当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`）。
+  - **设置与托盘**：自定义全局热键、单实例互斥、可选开机静默自启（仅写入当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，始终附带 `--minimized`；若检测到旧自启项缺少 `--minimized` 或路径不一致，提供「修复为静默自启」一键更新）。
 
 ## 架构概览
 
@@ -67,6 +67,7 @@ Cli ─────┘
 
 - 配置文件：`%LOCALAPPDATA%\scene-switch\scenes.json`（`schema_version: 1`，保存时同目录临时文件原子替换）
 - 切换日志：`%LOCALAPPDATA%\scene-switch\logs\transitions.jsonl`
+- 启动诊断日志：`%LOCALAPPDATA%\scene-switch\logs\desktop-startup.log`（纯文本追加，不混入切换历史 JSONL）
 
 示例配置见 [docs/examples/scenes.example.json](docs/examples/scenes.example.json)。
 
