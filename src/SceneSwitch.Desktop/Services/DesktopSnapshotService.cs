@@ -1,6 +1,7 @@
 using SceneSwitch.Domain.Models;
 using SceneSwitch.Infrastructure.Audio;
 using SceneSwitch.Infrastructure.Display;
+using SceneSwitch.Infrastructure.Matching;
 using SceneSwitch.Infrastructure.Steam;
 
 namespace SceneSwitch.Desktop.Services;
@@ -43,6 +44,14 @@ public sealed record DesktopHardwareSnapshot(
     public string SteamSummary => SteamProcessRunning
         ? SteamBigPictureActive ? "运行中，大屏幕模式已激活" : "运行中，桌面模式"
         : "未运行";
+
+    /// <summary>Projects this snapshot to Infrastructure matching types for live scene inference.</summary>
+    public LiveHardwareState ToLiveHardwareState() => new(
+        ActiveMonitors,
+        AvailableMonitors,
+        AudioEndpoints,
+        DefaultAudioEndpoints,
+        SteamBigPictureActive);
 }
 
 /// <summary>

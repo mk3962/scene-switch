@@ -28,6 +28,7 @@ public sealed class MainViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
         _bootstrapPathText = services.ConfigPath;
+        SwitchCoordinator = new DesktopSwitchCoordinator(services.TransitionRunner, () => Config);
 
         Overview = new OverviewViewModel(this, services);
         Scenes = new ScenesViewModel(this, services);
@@ -50,6 +51,8 @@ public sealed class MainViewModel : ObservableObject
     public event Action<SceneConfigFile?>? ConfigUpdated;
 
     public DesktopAppServices Services => _services;
+
+    public DesktopSwitchCoordinator SwitchCoordinator { get; }
 
     public string ConfigPath => _services.ConfigPath;
 
@@ -235,51 +238,13 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Runs the configured scene through the existing overview async transition pipeline.
+    /// Runs the configured scene through the UI-independent <see cref="DesktopSwitchCoordinator"/>.
     /// Used by the tray menu and global hotkeys; never throws.
     /// </summary>
     public async Task<DesktopSwitchTriggerResult> SwitchSceneByIdAsync(string sceneId)
     {
-        if (string.IsNullOrWhiteSpace(sceneId))
-        {
-            return new DesktopSwitchTriggerResult(null, "场景 ID 为空。", false);
-        }
-
-        var config = Config;
-        if (config is null)
-        {
-            return new DesktopSwitchTriggerResult(null, "配置尚未加载，请先打开主窗口完成配置。", false);
-        }
-
-        if (!config.Scenes.ContainsKey(sceneId))
-        {
-            return new DesktopSwitchTriggerResult(null, $"未找到场景 '{sceneId}'。", false);
-        }
-
-        if (Overview.IsBusy)
-        {
-            return new DesktopSwitchTriggerResult(null, "已有切换正在进行，本次触发已忽略。", true);
-        }
-
-        var card = Overview.SceneCards.FirstOrDefault(
-            c => string.Equals(c.Id, sceneId, StringComparison.OrdinalIgnoreCase));
-        if (card is null)
-        {
-            card = Overview.RebuildSceneCard(sceneId);
-        }
-
-        if (card is null)
-        {
-            return new DesktopSwitchTriggerResult(null, $"场景 '{sceneId}' 无法在总览页中运行。", false);
-        }
-
-        await Overview.RunSceneAsync(card, dryRun: false).ConfigureAwait(true);
-        if (Overview.LastRunResult is not null)
-        {
-            return new DesktopSwitchTriggerResult(Overview.LastRunResult, null, false);
-        }
-
-        return new DesktopSwitchTriggerResult(null, Overview.LastRunError ?? "切换未产生结果报告。", false);
+        var result = await SwitchCoordinator.SwitchSceneAsync(sceneId, dryRun: false).ConfigureAwait(true);
+        return new DesktopSwitchTriggerResult(result.RunResult, result.ErrorMessage, result.RejectedBusy);
     }
 
     /// <summary>Signals that the history log may have changed and should reload on next visit.</summary>

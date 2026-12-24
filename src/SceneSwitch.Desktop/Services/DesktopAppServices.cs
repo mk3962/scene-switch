@@ -19,6 +19,34 @@ public sealed class DesktopAppServices
         DesktopLaunchOptions options,
         string? bundledExamplePath = null,
         GlobalHotkeyHost? hotkeyHost = null)
+        : this(
+            options,
+            bundledExamplePath,
+            hotkeyHost,
+            repository: null,
+            snapshotService: null,
+            autostartService: null,
+            historyReader: null,
+            logger: null,
+            confirmationPrompt: null,
+            transitionRunner: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates a composition root with optional dependency overrides for hardware-free testing.
+    /// </summary>
+    public DesktopAppServices(
+        DesktopLaunchOptions options,
+        string? bundledExamplePath,
+        GlobalHotkeyHost? hotkeyHost,
+        ISceneRepository? repository = null,
+        DesktopSnapshotService? snapshotService = null,
+        IAutostartService? autostartService = null,
+        JsonlTransitionHistoryReader? historyReader = null,
+        JsonlTransitionLogger? logger = null,
+        DesktopConfirmationPrompt? confirmationPrompt = null,
+        DesktopTransitionRunner? transitionRunner = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -28,16 +56,16 @@ public sealed class DesktopAppServices
             : Path.GetFullPath(options.LogFilePath);
         Minimized = options.Minimized;
         BundledExamplePath = bundledExamplePath;
-        Repository = new JsonSceneRepository();
-        SnapshotService = new DesktopSnapshotService(
+        Repository = repository ?? new JsonSceneRepository();
+        SnapshotService = snapshotService ?? new DesktopSnapshotService(
             new SceneSwitch.Infrastructure.Display.CcdDisplayBackend(),
             new SceneSwitch.Infrastructure.Audio.CoreAudioBackend(),
             new SceneSwitch.Infrastructure.Steam.SteamWin32Backend());
-        AutostartService = new WindowsRegistryAutostartService();
-        HistoryReader = new JsonlTransitionHistoryReader(LogPath);
-        Logger = new JsonlTransitionLogger(LogPath);
-        ConfirmationPrompt = new DesktopConfirmationPrompt(() => ConfirmPendingHotkeyText, hotkeyHost);
-        TransitionRunner = new DesktopTransitionRunner(Logger, ConfirmationPrompt, ConfigPath);
+        AutostartService = autostartService ?? new WindowsRegistryAutostartService();
+        HistoryReader = historyReader ?? new JsonlTransitionHistoryReader(LogPath);
+        Logger = logger ?? new JsonlTransitionLogger(LogPath);
+        ConfirmationPrompt = confirmationPrompt ?? new DesktopConfirmationPrompt(() => ConfirmPendingHotkeyText, hotkeyHost);
+        TransitionRunner = transitionRunner ?? new DesktopTransitionRunner(Logger, ConfirmationPrompt, ConfigPath);
     }
 
     /// <summary>Resolved configuration file path (<c>--config</c> wins, otherwise the default path).</summary>

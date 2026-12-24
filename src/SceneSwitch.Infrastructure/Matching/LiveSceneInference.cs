@@ -2,18 +2,29 @@ using SceneSwitch.Domain.Models;
 using SceneSwitch.Infrastructure.Audio;
 using SceneSwitch.Infrastructure.Display;
 
-namespace SceneSwitch.Desktop.Services;
+namespace SceneSwitch.Infrastructure.Matching;
 
 /// <summary>
-/// Pure read-only inference of which configured scene best matches the live hardware snapshot.
-/// Used by the overview page to show the currently active scene without mutating anything.
+/// Hardware state snapshot projected to Infrastructure matching types for pure read-only
+/// scene inference without leaking matcher calls into UI view models.
 /// </summary>
-public static class DesktopSceneInference
+public sealed record LiveHardwareState(
+    IReadOnlyList<DisplayMonitorInfo> ActiveMonitors,
+    IReadOnlyList<DisplayMonitorInfo> AvailableMonitors,
+    IReadOnlyList<AudioEndpointInfo> AudioEndpoints,
+    AudioDefaultEndpoints DefaultAudioEndpoints,
+    bool SteamBigPictureActive);
+
+/// <summary>
+/// Pure read-only inference of which configured scene best matches the live hardware state.
+/// Encapsulates display and audio matcher orchestration inside Infrastructure.
+/// </summary>
+public static class LiveSceneInference
 {
     /// <summary>Returns the best matching scene id, or null when no configured scene matches.</summary>
-    public static string? InferCurrentScene(SceneConfigFile? config, DesktopHardwareSnapshot? snapshot)
+    public static string? InferCurrentScene(SceneConfigFile? config, LiveHardwareState? state)
     {
-        if (config is null || snapshot is null)
+        if (config is null || state is null)
         {
             return null;
         }
@@ -23,7 +34,7 @@ public static class DesktopSceneInference
 
         foreach (var scene in config.Scenes.Values)
         {
-            var score = ScoreScene(scene, snapshot, config.Defaults.IgnoreDisplayDrivers);
+            var score = ScoreScene(scene, state, config.Defaults.IgnoreDisplayDrivers);
             if (score > bestScore)
             {
                 bestScore = score;
@@ -35,15 +46,19 @@ public static class DesktopSceneInference
     }
 
     /// <summary>Returns true when every display target of <paramref name="scene"/> matches the live topology.</summary>
-    public static bool DisplaysSatisfied(SceneDefinition scene, DesktopHardwareSnapshot snapshot, IReadOnlyList<string>? ignoreDrivers)
+    public static bool DisplaysSatisfied(
+        SceneDefinition scene,
+        LiveHardwareState state,
+        IReadOnlyList<string>? ignoreDrivers)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(state);
 
-        var active = DisplayMatcher.FilterIgnored(snapshot.ActiveMonitors, ignoreDrivers);
+        var active = DisplayMatcher.FilterIgnored(state.ActiveMonitors, ignoreDrivers);
+        var candidates = state.AvailableMonitors.Count > 0 ? state.AvailableMonitors : active;
         foreach (var target in scene.Displays)
         {
-            var match = DisplayMatcher.Match(target.Match, snapshot.AvailableMonitors.Count > 0 ? snapshot.AvailableMonitors : active, ignoreDrivers);
+            var match = DisplayMatcher.Match(target.Match, candidates, ignoreDrivers);
             if (!match.IsMatched || match.Monitor is null)
             {
                 return false;
@@ -70,42 +85,37 @@ public static class DesktopSceneInference
     }
 
     /// <summary>Returns true when the live default render endpoint satisfies the scene's audio match criteria.</summary>
-    public static bool AudioSatisfied(SceneDefinition scene, DesktopHardwareSnapshot snapshot)
+    public static bool AudioSatisfied(SceneDefinition scene, LiveHardwareState state)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(state);
 
         if (scene.Audio is null)
         {
             return true;
         }
 
-        var defaultId = snapshot.DefaultAudioEndpoints.ConsoleId;
+        var defaultId = state.DefaultAudioEndpoints.ConsoleId;
         if (string.IsNullOrWhiteSpace(defaultId))
         {
             return false;
         }
 
-        var match = AudioEndpointMatcher.Match(scene.Audio.Match, snapshot.AudioEndpoints);
+        var match = AudioEndpointMatcher.Match(scene.Audio.Match, state.AudioEndpoints);
         return match.IsMatched && match.Endpoint is not null &&
                string.Equals(match.Endpoint.Id, defaultId, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int ScoreScene(SceneDefinition scene, DesktopHardwareSnapshot snapshot, IReadOnlyList<string>? ignoreDrivers)
+    private static int ScoreScene(SceneDefinition scene, LiveHardwareState state, IReadOnlyList<string>? ignoreDrivers)
     {
-        var displays = DisplaysSatisfied(scene, snapshot, ignoreDrivers);
-        var audio = AudioSatisfied(scene, snapshot);
+        var displays = DisplaysSatisfied(scene, state, ignoreDrivers);
+        var audio = AudioSatisfied(scene, state);
         if (displays && audio)
         {
-            var steamPenalty = scene.Steam.BigPicture == SteamBigPictureMode.Open && !snapshot.SteamBigPictureActive ? 1 : 0;
+            var steamPenalty = scene.Steam.BigPicture == SteamBigPictureMode.Open && !state.SteamBigPictureActive ? 1 : 0;
             return 3 - steamPenalty;
         }
 
-        if (displays)
-        {
-            return 1;
-        }
-
-        return 0;
+        return displays ? 1 : 0;
     }
 }

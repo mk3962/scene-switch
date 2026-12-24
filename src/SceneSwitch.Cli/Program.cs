@@ -2,14 +2,13 @@ using System.Diagnostics;
 using SceneSwitch.Application;
 using SceneSwitch.Cli;
 using SceneSwitch.Cli.Mock;
-using SceneSwitch.Cli.Tray;
 using SceneSwitch.Domain.Contracts;
 using SceneSwitch.Domain.Models;
 using SceneSwitch.Infrastructure.Audio;
+using SceneSwitch.Infrastructure.Composition;
 using SceneSwitch.Infrastructure.Config;
 using SceneSwitch.Infrastructure.Display;
 using SceneSwitch.Infrastructure.Logging;
-using SceneSwitch.Infrastructure.Steam;
 
 if (args.Length == 0 || args[0] is "--help" or "-h" or "help")
 {
@@ -37,9 +36,6 @@ try
 
         case "capture":
             return await RunCaptureAsync(args[1..]);
-
-        case "tray":
-            return RunTray(args[1..]);
 
         default:
             Console.Error.WriteLine($"Unknown command: '{args[0]}'.");
@@ -198,12 +194,7 @@ static async Task<int> RunApplyAsync(string[] args)
         var repository = new JsonSceneRepository();
         config = await repository.LoadAsync(path, CancellationToken.None);
         effectiveConfigPath = Path.GetFullPath(path);
-        registry = new ActionRegistry(
-        [
-            new CcdDisplayAction(new CcdDisplayBackend(), config.Defaults.IgnoreDisplayDrivers),
-            new CoreAudioAction(new CoreAudioBackend()),
-            new SteamBigPictureAction(new SteamWin32Backend()),
-        ]);
+        registry = new ActionRegistry(RealActionRegistryFactory.Create(config.Defaults.IgnoreDisplayDrivers));
         prompt = confirmDecision is { } decision
             ? new StaticConfirmationPrompt(decision)
             : new ConsoleConfirmationPrompt();
@@ -439,30 +430,6 @@ static async Task<int> RunCaptureAsync(string[] args)
     return 0;
 }
 
-static int RunTray(string[] args)
-{
-    string? configPath = null;
-    string? logFile = null;
-    for (var i = 0; i < args.Length; i++)
-    {
-        switch (args[i])
-        {
-            case "--config":
-                configPath = ReadOptionValue(args, ref i, "--config");
-                break;
-            case "--log-file":
-                logFile = ReadOptionValue(args, ref i, "--log-file");
-                break;
-            default:
-                Console.Error.WriteLine($"Unknown option: '{args[i]}'.");
-                PrintUsage();
-                return 2;
-        }
-    }
-
-    return TrayRunner.Run(SceneConfigPaths.Resolve(configPath), logFile);
-}
-
 static SceneConfigFile CreateEmptyConfig() =>
     new(
         SchemaVersion: 1,
@@ -497,14 +464,10 @@ static void PrintUsage()
     Console.WriteLine("  audio-list");
     Console.WriteLine("  display-list [--config <path>]");
     Console.WriteLine("  capture <scene-id> [--output <path>] [--display-name <name>]");
-    Console.WriteLine("  tray [--config <path>] [--log-file <path>]");
     Console.WriteLine("  --help");
     Console.WriteLine();
-    Console.WriteLine("Commands:");
-    Console.WriteLine("  tray   Start the scene-switch system tray app with global hotkeys and PendingConfirm dialog.");
-    Console.WriteLine();
     Console.WriteLine("Config paths:");
-    Console.WriteLine("  Default config : %LOCALAPPDATA%\\scene-switch\\scenes.json (used by list, apply, capture, tray)");
+    Console.WriteLine("  Default config : %LOCALAPPDATA%\\scene-switch\\scenes.json (used by list, apply, capture)");
     Console.WriteLine("  Default log    : %LOCALAPPDATA%\\scene-switch\\logs\\transitions.jsonl");
     Console.WriteLine("  --config <path> overrides the default config path for the command.");
     Console.WriteLine($"  Resolved on this machine: {SceneConfigPaths.DefaultConfigPath}");

@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text;
 using SceneSwitch.Desktop.Services;
 using SceneSwitch.Desktop.ViewModels;
@@ -252,12 +251,9 @@ public sealed class SilentAutostartTests
             ConfigPath = Path.Combine(tempRoot, "scenes.json"),
             LogFilePath = Path.Combine(tempRoot, "logs", "transitions.jsonl"),
         };
-        var services = new DesktopAppServices(options);
         var fake = new FakeAutostartService();
         fake.Seed(registeredCommand);
-        typeof(DesktopAppServices)
-            .GetField("<AutostartService>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(services, fake);
+        var services = new DesktopAppServices(options, bundledExamplePath: null, hotkeyHost: null, autostartService: fake);
         var main = new MainViewModel(services);
         var vm = new SettingsViewModel(main, services, () => currentExePath);
         return (vm, fake, tempRoot);

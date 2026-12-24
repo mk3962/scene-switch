@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using SceneSwitch.Application.Hotkeys;
 using SceneSwitch.Desktop.Services;
 using SceneSwitch.Domain.Models;
+using SceneSwitch.Infrastructure.Matching;
 
 namespace SceneSwitch.Desktop.ViewModels;
 
@@ -39,6 +40,8 @@ public sealed class OverviewViewModel : ObservableObject
         _logPath = services.LogPath;
 
         RefreshSnapshotCommand = new AsyncRelayCommand(RefreshSnapshotAsync, () => !IsBusy);
+        _main.SwitchCoordinator.TransitionStarted += OnTransitionStarted;
+        _main.SwitchCoordinator.TransitionCompleted += OnTransitionCompleted;
     }
 
     public ObservableCollection<SceneCardViewModel> SceneCards { get; } = [];
@@ -188,12 +191,13 @@ public sealed class OverviewViewModel : ObservableObject
         }
 
         var ignoreDrivers = config.Defaults.IgnoreDisplayDrivers;
+        var liveState = _snapshot?.ToLiveHardwareState();
         foreach (var scene in config.Scenes.Values)
         {
             var hotkey = ResolveHotkeyText(config, scene.Id);
-            var satisfied = _snapshot is not null &&
-                           DesktopSceneInference.DisplaysSatisfied(scene, _snapshot, ignoreDrivers) &&
-                           DesktopSceneInference.AudioSatisfied(scene, _snapshot);
+            var satisfied = liveState is not null &&
+                           LiveSceneInference.DisplaysSatisfied(scene, liveState, ignoreDrivers) &&
+                           LiveSceneInference.AudioSatisfied(scene, liveState);
             SceneCards.Add(new SceneCardViewModel(
                 scene,
                 hotkey,
@@ -244,7 +248,7 @@ public sealed class OverviewViewModel : ObservableObject
         }
     }
 
-    /// <summary>Runs the requested scene (dry-run or real) and updates the result banner.</summary>
+    /// <summary>Runs the requested scene (dry-run or real) through <see cref="DesktopSwitchCoordinator"/>.</summary>
     public async Task RunSceneAsync(SceneCardViewModel card, bool dryRun)
     {
         ArgumentNullException.ThrowIfNull(card);
@@ -256,47 +260,74 @@ public sealed class OverviewViewModel : ObservableObject
             return;
         }
 
-        var config = _main.Config;
-        if (config is null)
+        var result = await _main.SwitchCoordinator.SwitchSceneAsync(card.Id, dryRun).ConfigureAwait(true);
+        if (result.RunResult is null && result.ErrorMessage is not null)
         {
             LastRunResult = null;
-            LastRunError = "配置文件缺失或未加载，请先完成首次引导。";
-            SetBanner("无法执行", "配置文件缺失或未加载，请先完成首次引导。", isError: true);
+            LastRunError = result.ErrorMessage;
+            SetBanner(
+                result.RejectedBusy ? "切换忙（已拒绝）" : "无法执行",
+                result.ErrorMessage,
+                isError: true);
+        }
+    }
+
+    private void OnTransitionStarted(object? sender, SwitchTransitionEventArgs e) =>
+        RunOnUiThread(() =>
+        {
+            IsBusy = true;
+            BusyText = e.DryRun
+                ? $"正在预演：{e.DisplayName}…"
+                : $"正在切换到 {e.DisplayName}（执行中，其他按钮已禁用）…";
+        });
+
+    private void OnTransitionCompleted(object? sender, SwitchTransitionEventArgs e) =>
+        RunOnUiThread(() =>
+        {
+            if (e.Result is not null)
+            {
+                LastRunResult = e.Result;
+                LastRunError = null;
+                var title = DesktopReportFormatter.FormatTitle(e.Result.Report, e.DryRun);
+                var isError = DesktopReportFormatter.IsErrorOutcome(e.Result.Report.Outcome);
+                var detail = DesktopReportFormatter.FormatDetail(e.Result.Report, e.Result.DurationMs, isError);
+                if (e.Result.LogError is not null)
+                {
+                    detail += Environment.NewLine + $"日志写入失败: {e.Result.LogError}";
+                }
+
+                SetBanner(title, detail, isError || e.Result.LogError is not null);
+            }
+            else
+            {
+                LastRunResult = null;
+                LastRunError = e.ErrorMessage ?? "切换未产生结果报告。";
+                SetBanner(
+                    e.RejectedBusy ? "切换忙（已拒绝）" : e.DryRun ? "预演失败" : "切换失败",
+                    LastRunError,
+                    isError: true);
+            }
+
+            BusyText = string.Empty;
+            IsBusy = false;
+
+            if (!e.RejectedBusy)
+            {
+                _main.NotifyHistoryChanged();
+                _ = RefreshSnapshotAsync();
+            }
+        });
+
+    private static void RunOnUiThread(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            _ = dispatcher.BeginInvoke(action);
             return;
         }
 
-        try
-        {
-            IsBusy = true;
-            BusyText = dryRun
-                ? $"正在预演：{card.DisplayName}…"
-                : $"正在切换到 {card.DisplayName}（执行中，其他按钮已禁用）…";
-            var result = await _services.TransitionRunner.RunAsync(config, card.Scene, dryRun).ConfigureAwait(true);
-            LastRunResult = result;
-            LastRunError = null;
-            var title = DesktopReportFormatter.FormatTitle(result.Report, dryRun);
-            var isError = DesktopReportFormatter.IsErrorOutcome(result.Report.Outcome);
-            var detail = DesktopReportFormatter.FormatDetail(result.Report, result.DurationMs, isError);
-            if (result.LogError is not null)
-            {
-                detail += Environment.NewLine + $"日志写入失败: {result.LogError}";
-            }
-
-            SetBanner(title, detail, isError || result.LogError is not null);
-            _main.NotifyHistoryChanged();
-            await RefreshSnapshotAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            LastRunResult = null;
-            LastRunError = ex.Message;
-            SetBanner(dryRun ? "预演失败" : "切换失败", ex.Message, isError: true);
-        }
-        finally
-        {
-            BusyText = string.Empty;
-            IsBusy = false;
-        }
+        action();
     }
 
     private void SetBanner(string title, string detail, bool isError)
@@ -309,7 +340,7 @@ public sealed class OverviewViewModel : ObservableObject
 
     private void UpdateInferredScene(SceneConfigFile config)
     {
-        var inferred = DesktopSceneInference.InferCurrentScene(config, _snapshot);
+        var inferred = LiveSceneInference.InferCurrentScene(config, _snapshot?.ToLiveHardwareState());
         if (inferred is null)
         {
             InferredSceneText = config.Scenes.Count == 0

@@ -18,18 +18,15 @@ public partial class PendingConfirmWindow : Window
     private const string ConfirmHotkeyName = "confirm_pending";
 
     private readonly string _targetSceneName;
-    private readonly TimeSpan _timeout;
+    private readonly PendingConfirmSession _session;
     private readonly Func<string> _confirmHotkeyProvider;
     private readonly GlobalHotkeyHost? _hotkeyHost;
     private readonly CancellationToken _cancellationToken;
     private readonly DispatcherTimer _countdownTimer;
     private CancellationTokenRegistration _cancellationRegistration;
-    private DateTime _deadlineUtc;
     private int _lastDisplayedSeconds;
     private int _registeredHotkeyId;
     private bool _started;
-    private bool _resolved;
-    private ConfirmDecision _decision = ConfirmDecision.Cancelled;
 
     /// <summary>Creates the topmost confirmation window for one PendingConfirm gate.</summary>
     public PendingConfirmWindow(
@@ -42,7 +39,7 @@ public partial class PendingConfirmWindow : Window
         ArgumentNullException.ThrowIfNull(confirmHotkeyProvider);
 
         _targetSceneName = string.IsNullOrWhiteSpace(targetSceneName) ? "（未知场景）" : targetSceneName;
-        _timeout = timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout;
+        _session = new PendingConfirmSession(timeout);
         _confirmHotkeyProvider = confirmHotkeyProvider;
         _hotkeyHost = hotkeyHost;
         _cancellationToken = cancellationToken;
@@ -53,7 +50,7 @@ public partial class PendingConfirmWindow : Window
         SceneNameText.Text = $"目标场景：{_targetSceneName}";
         var hotkeyLabel = ReadConfirmHotkeyLabel();
         KeepButton.Content = string.IsNullOrWhiteSpace(hotkeyLabel) ? "保留 (Enter)" : $"保留 ({hotkeyLabel})";
-        _lastDisplayedSeconds = PendingConfirmCountdown.InitialSeconds(_timeout);
+        _lastDisplayedSeconds = _session.InitialSeconds;
         CountdownText.Text = _lastDisplayedSeconds.ToString(CultureInfo.InvariantCulture);
 
         _countdownTimer = new DispatcherTimer(DispatcherPriority.Render)
@@ -64,7 +61,7 @@ public partial class PendingConfirmWindow : Window
     }
 
     /// <summary>Final decision recorded when the dialog closes; defaults to cancel/rollback.</summary>
-    public ConfirmDecision Decision => _decision;
+    public ConfirmDecision Decision => _session.Decision;
 
     /// <inheritdoc />
     protected override void OnSourceInitialized(EventArgs e)
@@ -92,12 +89,8 @@ public partial class PendingConfirmWindow : Window
         _countdownTimer.Stop();
         UnregisterConfirmHotkey();
         _cancellationRegistration.Dispose();
-        if (!_resolved)
-        {
-            // Closing with the X button, Alt+F4, or cancellation counts as an explicit rollback.
-            _resolved = true;
-            _decision = PendingConfirmCountdown.DecisionForWindowClose();
-        }
+        // Closing with the X button, Alt+F4, or cancellation counts as an explicit rollback.
+        _session.Cancel();
 
         base.OnClosing(e);
     }
@@ -123,7 +116,7 @@ public partial class PendingConfirmWindow : Window
 
     private void StartCountdown()
     {
-        if (_resolved)
+        if (_session.IsResolved)
         {
             Close();
             return;
@@ -131,17 +124,17 @@ public partial class PendingConfirmWindow : Window
 
         if (_cancellationToken.IsCancellationRequested)
         {
-            Resolve(PendingConfirmCountdown.DecisionForWindowClose());
+            Resolve(ConfirmDecision.Cancelled);
             return;
         }
 
-        _deadlineUtc = DateTime.UtcNow + _timeout;
+        _session.Start();
         RegisterConfirmHotkey();
         RegisterCancellation();
-        if (PendingConfirmCountdown.EvaluateTimeout(_deadlineUtc - DateTime.UtcNow) == ConfirmDecision.TimedOut)
+        if (_session.TryTimeout())
         {
             CountdownText.Text = "0";
-            Resolve(ConfirmDecision.TimedOut);
+            FinishResolved();
             return;
         }
 
@@ -210,7 +203,7 @@ public partial class PendingConfirmWindow : Window
         try
         {
             _cancellationRegistration = _cancellationToken.Register(
-                () => ResolveFromAnyThread(PendingConfirmCountdown.DecisionForWindowClose()));
+                () => ResolveFromAnyThread(ConfirmDecision.Cancelled));
         }
         catch (ObjectDisposedException)
         {
@@ -236,15 +229,14 @@ public partial class PendingConfirmWindow : Window
 
     private void OnCountdownTick(object? sender, EventArgs e)
     {
-        var remaining = _deadlineUtc - DateTime.UtcNow;
-        if (PendingConfirmCountdown.EvaluateTimeout(remaining) == ConfirmDecision.TimedOut)
+        if (_session.TryTimeout())
         {
             CountdownText.Text = "0";
-            Resolve(ConfirmDecision.TimedOut);
+            FinishResolved();
             return;
         }
 
-        var seconds = PendingConfirmCountdown.SecondsRemaining(remaining);
+        var seconds = _session.SecondsRemaining;
         if (seconds != _lastDisplayedSeconds)
         {
             _lastDisplayedSeconds = seconds;
@@ -252,21 +244,24 @@ public partial class PendingConfirmWindow : Window
         }
     }
 
-    private void OnKeepClick(object sender, RoutedEventArgs e) => Resolve(PendingConfirmCountdown.DecisionForKeep());
+    private void OnKeepClick(object sender, RoutedEventArgs e) => Resolve(ConfirmDecision.Confirmed);
 
-    private void OnRollbackClick(object sender, RoutedEventArgs e) => Resolve(PendingConfirmCountdown.DecisionForRollback());
+    private void OnRollbackClick(object sender, RoutedEventArgs e) => Resolve(ConfirmDecision.Cancelled);
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
     private void Resolve(ConfirmDecision decision)
     {
-        if (_resolved)
+        if (!_session.TryComplete(decision))
         {
             return;
         }
 
-        _resolved = true;
-        _decision = decision;
+        FinishResolved();
+    }
+
+    private void FinishResolved()
+    {
         _countdownTimer.Stop();
         try
         {
@@ -283,8 +278,7 @@ public partial class PendingConfirmWindow : Window
         {
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
             {
-                _resolved = true;
-                _decision = decision;
+                _session.TryComplete(decision);
                 return;
             }
 

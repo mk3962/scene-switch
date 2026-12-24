@@ -463,7 +463,7 @@ public sealed class DesktopLogicTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        thread.Join();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "STA thread did not complete within 10 seconds.");
 
         Assert.Null(captured);
     }

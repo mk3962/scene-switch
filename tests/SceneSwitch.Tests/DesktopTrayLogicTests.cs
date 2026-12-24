@@ -5,6 +5,7 @@ using SceneSwitch.Desktop.Tray;
 using SceneSwitch.Desktop.Windows;
 using SceneSwitch.Domain.Contracts;
 using SceneSwitch.Domain.Models;
+using SceneSwitch.Tests.Fakes;
 
 namespace SceneSwitch.Tests;
 
@@ -150,45 +151,78 @@ public sealed class DesktopTrayLogicTests
     [InlineData(-5, 0)]
     [InlineData(1, 1)]
     [InlineData(15, 15)]
-    public void PendingConfirmCountdown_InitialSeconds_RoundsUpAndClampsAtZero(int timeoutSeconds, int expected)
+    public void PendingConfirmSession_InitialSeconds_RoundsUpAndClampsAtZero(int timeoutSeconds, int expected)
     {
-        var seconds = PendingConfirmCountdown.InitialSeconds(TimeSpan.FromSeconds(timeoutSeconds));
+        var session = new PendingConfirmSession(TimeSpan.FromSeconds(timeoutSeconds), new FakeTimeProvider());
 
-        Assert.Equal(expected, seconds);
+        Assert.Equal(expected, session.InitialSeconds);
+        Assert.Equal(expected, session.SecondsRemaining);
     }
 
     [Fact]
-    public void PendingConfirmCountdown_InitialSeconds_RoundsFractionalSecondsUp()
+    public void PendingConfirmSession_InitialSeconds_RoundsFractionalSecondsUp()
     {
-        Assert.Equal(2, PendingConfirmCountdown.InitialSeconds(TimeSpan.FromMilliseconds(1500)));
-    }
+        var session = new PendingConfirmSession(TimeSpan.FromMilliseconds(1500), new FakeTimeProvider());
 
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(-1, 0)]
-    [InlineData(1, 1)]
-    [InlineData(1400, 2)]
-    public void PendingConfirmCountdown_SecondsRemaining_ClampsAtZeroAndRoundsUp(int remainingMs, int expected)
-    {
-        var seconds = PendingConfirmCountdown.SecondsRemaining(TimeSpan.FromMilliseconds(remainingMs));
-
-        Assert.Equal(expected, seconds);
+        Assert.Equal(2, session.InitialSeconds);
     }
 
     [Fact]
-    public void PendingConfirmCountdown_EvaluateTimeout_ReturnsTimedOutOnlyAtOrBelowZero()
+    public void PendingConfirmSession_CountdownAndTimeout_FollowInjectedTimeProvider()
     {
-        Assert.Null(PendingConfirmCountdown.EvaluateTimeout(TimeSpan.FromMilliseconds(1)));
-        Assert.Equal(ConfirmDecision.TimedOut, PendingConfirmCountdown.EvaluateTimeout(TimeSpan.Zero));
-        Assert.Equal(ConfirmDecision.TimedOut, PendingConfirmCountdown.EvaluateTimeout(TimeSpan.FromMilliseconds(-250)));
+        var clock = new FakeTimeProvider();
+        var session = new PendingConfirmSession(TimeSpan.FromSeconds(5), clock);
+
+        // Before Start(), remaining time stays at full timeout even if the clock advances.
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.Equal(TimeSpan.FromSeconds(5), session.Remaining);
+        Assert.False(session.IsTimedOut);
+        Assert.False(session.TryTimeout());
+
+        session.Start();
+        clock.Advance(TimeSpan.FromMilliseconds(3600));
+        // Repeated Start() calls must be idempotent and not reset the countdown origin.
+        session.Start();
+        Assert.Equal(TimeSpan.FromMilliseconds(1400), session.Remaining);
+        Assert.Equal(2, session.SecondsRemaining);
+        Assert.False(session.IsTimedOut);
+        Assert.False(session.TryTimeout());
+
+        clock.Advance(TimeSpan.FromMilliseconds(1400));
+        Assert.Equal(TimeSpan.Zero, session.Remaining);
+        Assert.Equal(0, session.SecondsRemaining);
+        Assert.True(session.IsTimedOut);
+        Assert.True(session.TryTimeout());
+        Assert.True(session.IsResolved);
+        Assert.Equal(ConfirmDecision.TimedOut, session.Decision);
+        Assert.False(session.TryTimeout());
+        Assert.False(session.Confirm());
+        Assert.False(session.Cancel());
+        Assert.Equal(ConfirmDecision.TimedOut, session.Decision);
     }
 
     [Fact]
-    public void PendingConfirmCountdown_DecisionHelpers_MapButtonsAndClose()
+    public void PendingConfirmSession_ConfirmCancelAndTryComplete_AreSingleShotIdempotent()
     {
-        Assert.Equal(ConfirmDecision.Confirmed, PendingConfirmCountdown.DecisionForKeep());
-        Assert.Equal(ConfirmDecision.Cancelled, PendingConfirmCountdown.DecisionForRollback());
-        Assert.Equal(ConfirmDecision.Cancelled, PendingConfirmCountdown.DecisionForWindowClose());
+        var confirmSession = new PendingConfirmSession(TimeSpan.FromSeconds(10), new FakeTimeProvider());
+        Assert.True(confirmSession.Confirm());
+        Assert.False(confirmSession.Confirm());
+        Assert.False(confirmSession.Cancel());
+        Assert.False(confirmSession.TryComplete(ConfirmDecision.TimedOut));
+        Assert.True(confirmSession.IsResolved);
+        Assert.Equal(ConfirmDecision.Confirmed, confirmSession.Decision);
+
+        var cancelSession = new PendingConfirmSession(TimeSpan.FromSeconds(10), new FakeTimeProvider());
+        Assert.True(cancelSession.Cancel());
+        Assert.False(cancelSession.Confirm());
+        Assert.False(cancelSession.TryComplete(ConfirmDecision.Confirmed));
+        Assert.True(cancelSession.IsResolved);
+        Assert.Equal(ConfirmDecision.Cancelled, cancelSession.Decision);
+
+        var customSession = new PendingConfirmSession(TimeSpan.FromSeconds(10), new FakeTimeProvider());
+        Assert.True(customSession.TryComplete(ConfirmDecision.TimedOut));
+        Assert.False(customSession.TryComplete(ConfirmDecision.Confirmed));
+        Assert.Equal(ConfirmDecision.TimedOut, customSession.Decision);
     }
 
     [Fact]
@@ -226,7 +260,7 @@ public sealed class DesktopTrayLogicTests
             }
         });
         thread.Start();
-        thread.Join();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "Helper thread did not complete within 10 seconds.");
         if (failure is not null)
         {
             throw new InvalidOperationException("Threaded guard probe failed.", failure);

@@ -1,3 +1,4 @@
+using SceneSwitch.Application.Scenes;
 using SceneSwitch.Desktop.Services;
 using SceneSwitch.Domain.Models;
 
@@ -58,46 +59,26 @@ public sealed class DisplayTargetEditorViewModel : ObservableObject
 
     public string DpiPercentText { get => _dpiPercentText; set => SetProperty(ref _dpiPercentText, value); }
 
+    /// <summary>Creates a textual draft snapshot for pure validation in <see cref="SceneDraftValidator"/>.</summary>
+    public DisplayTargetDraft ToDraft() => new(
+        EdidKey,
+        FriendlyName,
+        MonitorPath,
+        Primary,
+        WidthText,
+        HeightText,
+        RefreshHzText,
+        PosXText,
+        PosYText,
+        RotationDegText,
+        DpiPercentText);
+
     /// <summary>Converts the edited text fields back into a <see cref="DisplayTarget"/>; returns false on parse errors.</summary>
     public bool TryBuild(out DisplayTarget? target, out string? error)
     {
-        target = null;
-        error = null;
-
-        if (!int.TryParse(WidthText, out var width) || width <= 0 ||
-            !int.TryParse(HeightText, out var height) || height <= 0 ||
-            !int.TryParse(RefreshHzText, out var refresh) || refresh <= 0 ||
-            !int.TryParse(PosXText, out var posX) ||
-            !int.TryParse(PosYText, out var posY) ||
-            !int.TryParse(RotationDegText, out var rotation) ||
-            !int.TryParse(DpiPercentText, out var dpi) || dpi <= 0)
-        {
-            error = $"显示器 '{FriendlyName}' 的数值字段无效（宽/高/刷新率/坐标/旋转/DPI 必须为有效数字）。";
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(EdidKey) && string.IsNullOrWhiteSpace(FriendlyName) && string.IsNullOrWhiteSpace(MonitorPath))
-        {
-            error = "显示器目标至少需要一个匹配字段（EDID、名称或设备路径）。";
-            return false;
-        }
-
-        target = new DisplayTarget(
-            new DisplayMatchCriteria(
-                NullIfBlank(EdidKey),
-                NullIfBlank(FriendlyName),
-                NullIfBlank(MonitorPath)),
-            Primary,
-            width,
-            height,
-            refresh,
-            posX,
-            posY,
-            rotation,
-            dpi);
-        return true;
+        var result = SceneDraftValidator.TryBuildDisplayTarget(ToDraft());
+        target = result.Value;
+        error = result.Error;
+        return result.IsValid;
     }
-
-    private static string? NullIfBlank(string value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

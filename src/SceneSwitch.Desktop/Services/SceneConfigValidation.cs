@@ -1,11 +1,11 @@
-using System.Globalization;
 using SceneSwitch.Application.Hotkeys;
+using SceneSwitch.Application.Scenes;
 
 namespace SceneSwitch.Desktop.Services;
 
 /// <summary>
 /// Pure validation helpers shared by the scene editor and settings page. Reuses
-/// <see cref="HotkeyParser"/> for hotkey parsing and enforces the <c>volume_percent</c> 0..100 range.
+/// <see cref="SceneDraftValidator"/> for volume validation and <see cref="HotkeyParser"/> for hotkeys.
 /// </summary>
 public static class SceneConfigValidation
 {
@@ -13,48 +13,12 @@ public static class SceneConfigValidation
     /// Parses the textual volume editor value: blank or <c>null</c> means "leave volume unchanged";
     /// otherwise an integer inside 0..100 is required.
     /// </summary>
-    public static bool TryParseVolumePercent(string? text, out int? value, out string? error)
-    {
-        value = null;
-        error = null;
-
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return true;
-        }
-
-        var trimmed = text.Trim();
-        if (string.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (!int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
-        {
-            error = $"目标音量 '{text}' 必须是 0..100 之间的整数，或填写 'null'（不改音量）。";
-            return false;
-        }
-
-        if (parsed is < 0 or > 100)
-        {
-            error = $"目标音量（volume_percent）{parsed} 超出允许范围 0..100。";
-            return false;
-        }
-
-        value = parsed;
-        return true;
-    }
+    public static bool TryParseVolumePercent(string? text, out int? value, out string? error) =>
+        SceneDraftValidator.TryParseVolumePercent(text, out value, out error);
 
     /// <summary>Returns an error message when <paramref name="volumePercent"/> is non-null and outside 0..100.</summary>
-    public static string? ValidateVolumePercentValue(int? volumePercent)
-    {
-        if (volumePercent is { } value && (value < 0 || value > 100))
-        {
-            return $"目标音量（volume_percent）{value} 超出允许范围 0..100。";
-        }
-
-        return null;
-    }
+    public static string? ValidateVolumePercentValue(int? volumePercent) =>
+        SceneDraftValidator.ValidateVolumePercentValue(volumePercent);
 
     /// <summary>
     /// Validates the three configured hotkeys: the two switch hotkeys must parse and be distinct

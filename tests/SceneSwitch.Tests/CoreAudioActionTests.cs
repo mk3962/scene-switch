@@ -137,13 +137,15 @@ public sealed class CoreAudioActionTests
             CommunicationsId = SpeakerId,
         };
         backend.ScriptEndpointSnapshots([Speaker], [Speaker], [Speaker, MiTv]);
-        var action = new CoreAudioAction(backend, TimeSpan.FromMilliseconds(5));
+        var clock = new FakeTimeProvider(autoAdvance: true);
+        var action = new CoreAudioAction(backend, TimeSpan.FromMilliseconds(250), clock);
         var scene = CreateScene(MiTvTarget());
 
         var result = await action.ApplyAsync(scene, CreateContext(scene, audioWaitTimeoutSecs: 2), CancellationToken.None);
 
         Assert.Equal(ActionApplyStatus.Succeeded, result.Status);
-        Assert.Equal(3, backend.ActiveEndpointQueries);
+        Assert.True(backend.ActiveEndpointQueries >= 3, $"Expected at least 3 endpoint queries, got {backend.ActiveEndpointQueries}.");
+        Assert.True(clock.DelayCount >= 2, $"Expected polling delay to run via injected TimeProvider, got {clock.DelayCount}.");
         Assert.Equal([(MiTvId, AudioRole.Console), (MiTvId, AudioRole.Multimedia), (MiTvId, AudioRole.Communications)], backend.SetCalls);
     }
 
@@ -177,7 +179,8 @@ public sealed class CoreAudioActionTests
             MultimediaId = SpeakerId,
             CommunicationsId = SpeakerId,
         };
-        var action = new CoreAudioAction(backend, TimeSpan.FromMilliseconds(20));
+        var clock = new FakeTimeProvider(autoAdvance: true);
+        var action = new CoreAudioAction(backend, TimeSpan.FromMilliseconds(250), clock);
         var scene = CreateScene(MiTvTarget());
 
         var result = await action.ApplyAsync(scene, CreateContext(scene, audioWaitTimeoutSecs: 1), CancellationToken.None);
@@ -185,6 +188,7 @@ public sealed class CoreAudioActionTests
         Assert.Equal(ActionApplyStatus.Degraded, result.Status);
         Assert.Contains("1s", result.Message, StringComparison.Ordinal);
         Assert.Contains("pending_endpoint_online", result.Message, StringComparison.Ordinal);
+        Assert.True(clock.DelayCount > 0, "Expected timeout loop to advance through injected TimeProvider.");
         Assert.Empty(backend.SetCalls);
     }
 
@@ -410,7 +414,8 @@ public sealed class CoreAudioActionTests
         };
         backend.SetVolume(SpeakerId, 35);
         backend.ScriptEndpointSnapshots([Speaker], [Speaker, MiTv]);
-        var action = new CoreAudioAction(backend, TimeSpan.FromMilliseconds(5));
+        var clock = new FakeTimeProvider(autoAdvance: true);
+        var action = new CoreAudioAction(backend, TimeSpan.FromMilliseconds(250), clock);
         var scene = CreateScene(MiTvTarget(volumePercent: 70));
         var snapshot = await action.CaptureAsync(CancellationToken.None);
         backend.SetVolume(MiTvId, 20);

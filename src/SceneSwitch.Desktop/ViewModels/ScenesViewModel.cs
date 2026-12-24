@@ -1,8 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using SceneSwitch.Application.Scenes;
 using SceneSwitch.Desktop.Services;
 using SceneSwitch.Domain.Models;
-using SceneSwitch.Infrastructure.Config;
 
 namespace SceneSwitch.Desktop.ViewModels;
 
@@ -339,7 +339,7 @@ public sealed class ScenesViewModel : ObservableObject
             _volumeSliderValue = scene.Audio.VolumePercent ?? 50;
             OnPropertyChanged(nameof(VolumeSliderValue));
             OnPropertyChanged(nameof(VolumeSemanticText));
-            SteamMode = FormatSteam(scene.Steam.BigPicture);
+            SteamMode = SceneDraftMapper.FormatSteamMode(scene.Steam.BigPicture);
 
             Displays.Clear();
             foreach (var display in scene.Displays)
@@ -406,9 +406,9 @@ public sealed class ScenesViewModel : ObservableObject
         var snapshot = _main.Overview.Snapshot;
         var ignoreDrivers = _main.Config?.Defaults.IgnoreDisplayDrivers ?? ["Virtual Display Driver"];
         var existingCriteria = Displays.Select(d => new DisplayMatchCriteria(
-            NullIfBlank(d.EdidKey),
-            NullIfBlank(d.FriendlyName),
-            NullIfBlank(d.MonitorPath)));
+            SceneDraftMapper.NullIfBlank(d.EdidKey),
+            SceneDraftMapper.NullIfBlank(d.FriendlyName),
+            SceneDraftMapper.NullIfBlank(d.MonitorPath)));
         var candidates = DesktopSelectionOptions.BuildAvailableDisplayOptions(
             snapshot?.AvailableMonitors ?? [],
             existingCriteria,
@@ -476,9 +476,9 @@ public sealed class ScenesViewModel : ObservableObject
         // Inactive monitors may report zero geometry; fall back to a usable default so the row remains valid.
         var target = new DisplayTarget(
             new DisplayMatchCriteria(
-                NullIfBlank(candidate.EdidKey),
-                NullIfBlank(candidate.FriendlyName),
-                NullIfBlank(candidate.MonitorPath)),
+                SceneDraftMapper.NullIfBlank(candidate.EdidKey),
+                SceneDraftMapper.NullIfBlank(candidate.FriendlyName),
+                SceneDraftMapper.NullIfBlank(candidate.MonitorPath)),
             candidate.IsPrimary,
             candidate.Width > 0 ? candidate.Width : 1920,
             candidate.Height > 0 ? candidate.Height : 1080,
@@ -706,118 +706,42 @@ public sealed class ScenesViewModel : ObservableObject
     /// <summary>Builds the selected scene from the editor fields; returns false with a readable Chinese error.</summary>
     public bool TryBuildEditedScene(string sceneId, out SceneDefinition? scene, out string? error)
     {
-        scene = null;
-        error = null;
-
-        if (string.IsNullOrWhiteSpace(DisplayName))
-        {
-            error = $"场景 '{sceneId}' 的显示名称（display_name）不能为空。";
-            return false;
-        }
-
-        int? confirmTimeout = null;
-        if (!string.IsNullOrWhiteSpace(ConfirmTimeoutText))
-        {
-            if (!int.TryParse(ConfirmTimeoutText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed <= 0)
-            {
-                error = "确认超时时间（confirm_timeout_secs）必须是正整数，或留空以使用默认值。";
-                return false;
-            }
-
-            confirmTimeout = parsed;
-        }
-
         var audioCriteria = ResolveAudioCriteria(out var audioError);
         if (audioCriteria is null)
         {
+            scene = null;
             error = audioError;
             return false;
         }
 
-        int? volumePercent;
-        if (VolumeIsNull)
-        {
-            volumePercent = null;
-        }
-        else if (!SceneConfigValidation.TryParseVolumePercent(VolumeText, out volumePercent, out var volumeError) || volumePercent is null)
-        {
-            error = volumeError ?? "目标音量必须是 0..100 的整数，或选择「不改音量」。";
-            return false;
-        }
-
-        var volumeValueError = SceneConfigValidation.ValidateVolumePercentValue(volumePercent);
-        if (volumeValueError is not null)
-        {
-            error = volumeValueError;
-            return false;
-        }
-
-        var displays = new List<DisplayTarget>(Displays.Count);
-        foreach (var display in Displays)
-        {
-            if (!display.TryBuild(out var built, out var displayError))
-            {
-                error = displayError;
-                return false;
-            }
-
-            displays.Add(built!);
-        }
-
-        if (!TryBuildScriptPolicy(out var scriptPolicy, out var scriptError))
-        {
-            error = scriptError;
-            return false;
-        }
-
-        var audio = new AudioTarget(
+        var draft = new SceneDraftInput(
+            sceneId,
+            DisplayName,
+            RequireConfirm,
+            ConfirmTimeoutText,
             audioCriteria,
             _setCommunicationsRole,
-            volumePercent);
-        var steam = new SteamPolicy(ParseSteam(SteamMode));
-        scene = new SceneDefinition(
-            sceneId,
-            DisplayName.Trim(),
-            RequireConfirm,
-            confirmTimeout,
-            displays,
-            audio,
-            steam,
-            scriptPolicy);
-        return true;
+            VolumeIsNull,
+            VolumeText,
+            SteamMode,
+            Displays.Select(d => d.ToDraft()).ToArray(),
+            ScriptPath,
+            ScriptArgs,
+            ScriptTimeoutText);
+
+        var result = SceneDraftValidator.TryBuildScene(draft);
+        scene = result.Value;
+        error = result.Error;
+        return result.IsValid;
     }
 
     /// <summary>Builds the optional script policy: blank path means no script; timeout must be 1..3600.</summary>
     public bool TryBuildScriptPolicy(out ScriptPolicy? script, out string? error)
     {
-        script = null;
-        error = null;
-        var path = NullIfBlank(ScriptPath);
-        if (path is null)
-        {
-            return true;
-        }
-
-        var timeoutText = ScriptTimeoutText?.Trim() ?? string.Empty;
-        if (timeoutText.Length == 0)
-        {
-            timeoutText = ScriptPolicy.DefaultTimeoutSecs.ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (!int.TryParse(timeoutText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var timeoutSecs))
-        {
-            error = "脚本超时时间必须是 1..3600 之间的整数（秒）。";
-            return false;
-        }
-
-        if (timeoutSecs < 1 || timeoutSecs > 3600)
-        {
-            error = $"脚本超时时间 {timeoutSecs} 不在允许范围 1..3600 秒内。";
-            return false;
-        }
-
-        script = new ScriptPolicy(path, NullIfBlank(ScriptArgs), timeoutSecs);
-        return true;
+        var result = SceneDraftValidator.TryBuildScriptPolicy(ScriptPath, ScriptArgs, ScriptTimeoutText);
+        script = result.Value;
+        error = result.Error;
+        return result.IsValid;
     }
 
     private AudioMatchCriteria? ResolveAudioCriteria(out string? error)
@@ -864,65 +788,8 @@ public sealed class ScenesViewModel : ObservableObject
     }
 
     /// <summary>Validates every scene plus the global hotkeys before writing to disk.</summary>
-    public static string? ValidateConfig(SceneConfigFile config)
-    {
-        ArgumentNullException.ThrowIfNull(config);
-
-        var hotkeyResult = SceneConfigValidation.ValidateHotkeys(
-            config.Hotkeys.SwitchBedroom,
-            config.Hotkeys.SwitchLivingroom,
-            config.Hotkeys.ConfirmPending);
-        if (!hotkeyResult.IsValid)
-        {
-            return hotkeyResult.Error;
-        }
-
-        foreach (var (sceneId, scene) in config.Scenes)
-        {
-            if (string.IsNullOrWhiteSpace(scene.DisplayName))
-            {
-                return $"场景 '{sceneId}' 缺少必填的显示名称（display_name）。";
-            }
-
-            if (scene.Audio?.Match is null ||
-                (string.IsNullOrWhiteSpace(scene.Audio.Match.Id) && string.IsNullOrWhiteSpace(scene.Audio.Match.FriendlyNameCore)))
-            {
-                return $"场景 '{sceneId}' 缺少必填的音频匹配条件（audio.match）。";
-            }
-
-            var volumeError = SceneConfigValidation.ValidateVolumePercentValue(scene.Audio.VolumePercent);
-            if (volumeError is not null)
-            {
-                return $"场景 '{sceneId}': {volumeError}";
-            }
-
-            if (scene.Script is not null)
-            {
-                if (string.IsNullOrWhiteSpace(scene.Script.Path))
-                {
-                    return $"场景 '{sceneId}' 的自定义脚本路径不能为空。";
-                }
-
-                if (scene.Script.TimeoutSecs < 1 || scene.Script.TimeoutSecs > 3600)
-                {
-                    return $"场景 '{sceneId}' 的自定义脚本超时时间必须在 1..3600 秒之间。";
-                }
-            }
-
-            foreach (var display in scene.Displays)
-            {
-                if (display.Match is null ||
-                    (string.IsNullOrWhiteSpace(display.Match.EdidKey) &&
-                     string.IsNullOrWhiteSpace(display.Match.FriendlyName) &&
-                     string.IsNullOrWhiteSpace(display.Match.MonitorPath)))
-                {
-                    return $"场景 '{sceneId}' 存在缺少匹配条件的显示器目标。";
-                }
-            }
-        }
-
-        return null;
-    }
+    public static string? ValidateConfig(SceneConfigFile config) =>
+        SceneDraftValidator.ValidateConfig(config, SceneConfigValidation.ValidateHotkeys);
 
     private void MarkDirty()
     {
@@ -949,21 +816,4 @@ public sealed class ScenesViewModel : ObservableObject
         RefreshAudioDevicesCommand.RaiseCanExecuteChanged();
         RefreshDisplayCandidatesCommand.RaiseCanExecuteChanged();
     }
-
-    private static string? NullIfBlank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static string FormatSteam(SteamBigPictureMode mode) => mode switch
-    {
-        SteamBigPictureMode.Open => "open",
-        SteamBigPictureMode.ExitWithoutKillingGames => "exit_without_killing_games",
-        _ => "none",
-    };
-
-    private static SteamBigPictureMode ParseSteam(string? value) => value?.Trim().ToLowerInvariant() switch
-    {
-        "open" => SteamBigPictureMode.Open,
-        "exit_without_killing_games" => SteamBigPictureMode.ExitWithoutKillingGames,
-        _ => SteamBigPictureMode.Keep,
-    };
 }

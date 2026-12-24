@@ -19,13 +19,15 @@ public sealed class CoreAudioAction : ISwitchAction
 
     private readonly IAudioBackend _backend;
     private readonly TimeSpan _pollInterval;
+    private readonly TimeProvider _timeProvider;
     private readonly List<AppliedVolumeBackup> _appliedVolumeBackup = [];
 
-    public CoreAudioAction(IAudioBackend backend, TimeSpan? pollInterval = null)
+    public CoreAudioAction(IAudioBackend backend, TimeSpan? pollInterval = null, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         _backend = backend;
         _pollInterval = pollInterval is { } interval && interval > TimeSpan.Zero ? interval : DefaultPollInterval;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public string Id => "audio";
@@ -162,7 +164,7 @@ public sealed class CoreAudioAction : ISwitchAction
             ? ctx.Defaults.AudioWaitTimeoutSecs
             : DefaultAudioWaitTimeoutSecs;
         var timeout = TimeSpan.FromSeconds(timeoutSecs);
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var startTimestamp = _timeProvider.GetTimestamp();
 
         try
         {
@@ -182,7 +184,7 @@ public sealed class CoreAudioAction : ISwitchAction
                     return SetMatchedEndpoint(match.Endpoint!, target.Audio);
                 }
 
-                var remaining = timeout - stopwatch.Elapsed;
+                var remaining = timeout - _timeProvider.GetElapsedTime(startTimestamp);
                 if (remaining <= TimeSpan.Zero)
                 {
                     return ActionApplyResult.Degraded(
@@ -190,7 +192,7 @@ public sealed class CoreAudioAction : ISwitchAction
                 }
 
                 var delay = remaining < _pollInterval ? remaining : _pollInterval;
-                await Task.Delay(delay, ct).ConfigureAwait(false);
+                await Task.Delay(delay, _timeProvider, ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
