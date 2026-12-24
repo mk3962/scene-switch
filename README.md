@@ -6,7 +6,7 @@ Windows 11 双环境一键切换器——在**卧室双屏键鼠办公**与**客
 
 ## 下载与免安装使用
 
-1. 前往本仓库 **Releases** 页面下载 `SceneSwitch-Desktop-v2.2.0-win-x64-portable.zip`（独立免安装包，已内置 `.NET 10` 运行时，**无需预先安装 .NET**）。
+1. 前往本仓库 **Releases** 页面下载 `SceneSwitch-Desktop-v2.3.0-win-x64-portable.zip`（独立免安装包，已内置 `.NET 10` 运行时，**无需预先安装 .NET**）。
 2. 解压到任意可写目录，双击运行 `SceneSwitch.Desktop.exe`。
 3. 首次启动若未检测到配置文件（默认位于 `%LOCALAPPDATA%\scene-switch\scenes.json`），界面顶部会提供引导按钮：
    - **复制示例配置**：复制随包附带的 `docs/examples/scenes.example.json`；
