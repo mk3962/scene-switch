@@ -6,7 +6,7 @@ Windows 11 双环境一键切换器——在**卧室双屏键鼠办公**与**客
 
 ## 下载与免安装使用
 
-1. 前往本仓库 **Releases** 页面下载 `SceneSwitch-Desktop-v2.3.0-win-x64-portable.zip`（独立免安装包，已内置 `.NET 10` 运行时，**无需预先安装 .NET**）。
+1. 前往本仓库 **Releases** 页面下载 `SceneSwitch-Desktop-v2.4.0-win-x64-portable.zip`（独立免安装包，已内置 `.NET 10` 运行时，**无需预先安装 .NET**）。
 2. 解压到任意可写目录，双击运行 `SceneSwitch.Desktop.exe`。
 3. 首次启动若未检测到配置文件（默认位于 `%LOCALAPPDATA%\scene-switch\scenes.json`），界面顶部会提供引导按钮：
    - **复制示例配置**：复制随包附带的 `docs/examples/scenes.example.json`；
@@ -37,7 +37,7 @@ Windows 11 双环境一键切换器——在**卧室双屏键鼠办公**与**客
 - **极简可视化桌面端**：
   - 全简体中文界面，Win11 暗色标题栏 + Mica 背景（系统不支持时自动降级为纯暗色），内置定制多尺寸应用图标；
   - **总览**：一键预演（Dry-Run）、一键切换、查看实时硬件快照；
-  - **场景配置**：从已有显示器列表直接选择添加（自动填入物理参数），音频配置精简为「声音设备下拉 + 目标音量」；
+  - **场景配置**：从已有显示器列表直接选择添加（自动填入物理参数），音频配置精简为「声音设备下拉 + 目标音量」，支持从当前硬件采集新增场景以及「删除场景」（二次确认后立即原子写盘，并自动刷新总览、托盘菜单与全局热键；支持清空至 0 个场景安全降级）；
   - **切换历史**：读取 `transitions.jsonl`，按场景/结果筛选并查看每步耗时与告警；
   - **设置与托盘**：自定义全局热键、单实例互斥、可选开机静默自启（仅写入当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，始终附带 `--minimized`；若检测到旧自启项缺少 `--minimized` 或路径不一致，提供「修复为静默自启」一键更新）。
 
@@ -87,6 +87,19 @@ dotnet test
 dotnet publish src/SceneSwitch.Desktop/SceneSwitch.Desktop.csproj `
   -c Release -r win-x64 --self-contained true -o dist/portable
 ```
+
+## CLI 脚本与排障入口（`SceneSwitch.Cli`）
+
+```powershell
+SceneSwitch.Cli.exe list [--config <path>] [--mock]
+SceneSwitch.Cli.exe apply <scene-id> [--config <path>] [--dry-run] [--mock] [--log-file <path>] [--confirm|--cancel|--timeout]
+SceneSwitch.Cli.exe capture <scene-id> [--output <path>] [--display-name <name>]
+SceneSwitch.Cli.exe delete <scene-id> [--config <path>]
+SceneSwitch.Cli.exe audio-list
+SceneSwitch.Cli.exe display-list [--config <path>]
+```
+
+- `delete <scene-id> [--config <path>]`：直接从配置文件删除指定场景并原子写盘（无需交互确认）；参数缺失、场景不存在或配置错误输出至 `stderr` 并返回退出码 `2`，成功返回 `0`。
 
 ## 安全与兼容性说明
 

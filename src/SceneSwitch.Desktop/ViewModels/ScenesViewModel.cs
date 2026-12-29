@@ -9,8 +9,12 @@ namespace SceneSwitch.Desktop.ViewModels;
 /// <summary>ViewModel for the scene editor page: scene selector, field editors, validation, atomic save, and revert.</summary>
 public sealed class ScenesViewModel : ObservableObject
 {
+    private const string BedroomSceneId = "bedroom-office";
+    private const string LivingroomSceneId = "livingroom-game";
+
     private readonly MainViewModel _main;
     private readonly DesktopAppServices _services;
+    private readonly Func<string, string, bool> _confirmDelete;
     private Dictionary<string, SceneDefinition> _workingScenes = new(StringComparer.OrdinalIgnoreCase);
     private string? _selectedSceneId;
     private string _displayName = string.Empty;
@@ -36,16 +40,21 @@ public sealed class ScenesViewModel : ObservableObject
     private string _scriptTimeoutText = "30";
     private bool _suppressAudioSelectionSync;
 
-    public ScenesViewModel(MainViewModel main, DesktopAppServices services)
+    public ScenesViewModel(
+        MainViewModel main,
+        DesktopAppServices services,
+        Func<string, string, bool>? confirmDelete = null)
     {
         ArgumentNullException.ThrowIfNull(main);
         ArgumentNullException.ThrowIfNull(services);
         _main = main;
         _services = services;
+        _confirmDelete = confirmDelete ?? ConfirmDeleteWithDialog;
         _selectedSteamOption = SteamModeOptions[2];
 
         SaveCommand = new AsyncRelayCommand(SaveAsync, () => HasSelectedScene && !IsBusy);
         RevertCommand = new RelayCommand(Revert, () => HasSelectedScene && !IsBusy);
+        DeleteSceneCommand = new AsyncRelayCommand(DeleteSelectedSceneAsync, () => HasSelectedScene && SceneIds.Count > 0 && !IsBusy);
         AddCapturedSceneCommand = new AsyncRelayCommand(AddCapturedSceneAsync, () => !IsBusy);
         SetVolumeNullCommand = new RelayCommand(SetVolumeNull, () => HasSelectedScene);
         AddDisplayCommand = new RelayCommand(AddDisplay, () => HasSelectedScene && SelectedDisplayCandidate is not null);
@@ -69,6 +78,8 @@ public sealed class ScenesViewModel : ObservableObject
     public AsyncRelayCommand SaveCommand { get; }
 
     public RelayCommand RevertCommand { get; }
+
+    public AsyncRelayCommand DeleteSceneCommand { get; }
 
     public AsyncRelayCommand AddCapturedSceneCommand { get; }
 
@@ -316,6 +327,7 @@ public sealed class ScenesViewModel : ObservableObject
         }
 
         HasUnsavedChanges = false;
+        RaiseCommandStates();
     }
 
     private void LoadSelectedScene()
@@ -368,21 +380,39 @@ public sealed class ScenesViewModel : ObservableObject
     private void ClearEditor()
     {
         HasSelectedScene = false;
-        _setCommunicationsRole = true;
-        OnPropertyChanged(nameof(SetCommunicationsRole));
-        Displays.Clear();
-        SelectedDisplay = null;
-        AudioDeviceOptions.Clear();
-        _selectedAudioDevice = null;
-        OnPropertyChanged(nameof(SelectedAudioDevice));
-        AvailableDisplayOptions.Clear();
-        SelectedDisplayCandidate = null;
-        RaiseDisplayCandidateStates();
-        DisplayName = string.Empty;
-        ConfirmTimeoutText = string.Empty;
-        ScriptPath = string.Empty;
-        ScriptArgs = string.Empty;
-        ScriptTimeoutText = ScriptPolicy.DefaultTimeoutSecs.ToString(CultureInfo.InvariantCulture);
+        _suppressAudioSelectionSync = true;
+        try
+        {
+            _setCommunicationsRole = true;
+            OnPropertyChanged(nameof(SetCommunicationsRole));
+            Displays.Clear();
+            SelectedDisplay = null;
+            AudioDeviceOptions.Clear();
+            _selectedAudioDevice = null;
+            OnPropertyChanged(nameof(SelectedAudioDevice));
+            AvailableDisplayOptions.Clear();
+            SelectedDisplayCandidate = null;
+            RaiseDisplayCandidateStates();
+            DisplayName = string.Empty;
+            RequireConfirm = false;
+            ConfirmTimeoutText = string.Empty;
+            VolumeIsNull = true;
+            VolumeText = "null";
+            _volumeSliderValue = 0;
+            OnPropertyChanged(nameof(VolumeSliderValue));
+            OnPropertyChanged(nameof(VolumeSemanticText));
+            _selectedSteamOption = SteamModeOptions[2];
+            OnPropertyChanged(nameof(SelectedSteamOption));
+            OnPropertyChanged(nameof(SteamMode));
+            ScriptPath = string.Empty;
+            ScriptArgs = string.Empty;
+            ScriptTimeoutText = ScriptPolicy.DefaultTimeoutSecs.ToString(CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _suppressAudioSelectionSync = false;
+        }
+
         RaiseCommandStates();
     }
 
@@ -656,6 +686,125 @@ public sealed class ScenesViewModel : ObservableObject
         }
     }
 
+    /// <summary>Builds the confirmation dialog text for deleting a scene.</summary>
+    public static string BuildDeleteConfirmationMessage(
+        string sceneId,
+        string displayName,
+        SceneConfigFile? savedConfig,
+        bool hasUnsavedChanges)
+    {
+        var lines = new List<string>
+        {
+            $"确定要删除场景 '{displayName}' ({sceneId}) 吗？此操作会立即写入磁盘且无法撤销。",
+        };
+
+        if (string.Equals(sceneId, BedroomSceneId, StringComparison.OrdinalIgnoreCase))
+        {
+            var hotkey = savedConfig?.Hotkeys.SwitchBedroom;
+            var hotkeySuffix = string.IsNullOrWhiteSpace(hotkey) ? string.Empty : $"（当前：{hotkey}）";
+            lines.Add($"提醒：'{sceneId}' 绑定了默认切换热键{hotkeySuffix}，删除后该热键将失效。");
+        }
+        else if (string.Equals(sceneId, LivingroomSceneId, StringComparison.OrdinalIgnoreCase))
+        {
+            var hotkey = savedConfig?.Hotkeys.SwitchLivingroom;
+            var hotkeySuffix = string.IsNullOrWhiteSpace(hotkey) ? string.Empty : $"（当前：{hotkey}）";
+            lines.Add($"提醒：'{sceneId}' 绑定了默认切换热键{hotkeySuffix}，删除后该热键将失效。");
+        }
+
+        if (hasUnsavedChanges)
+        {
+            lines.Add("提醒：当前存在未保存的草稿改动。删除将立即生效且只删除该场景，不会保存其他未保存草稿。");
+        }
+
+        return string.Join(Environment.NewLine + Environment.NewLine, lines);
+    }
+
+    private async Task DeleteSelectedSceneAsync()
+    {
+        if (IsBusy || string.IsNullOrWhiteSpace(SelectedSceneId))
+        {
+            return;
+        }
+
+        var targetId = SelectedSceneId;
+        var displayName = _workingScenes.TryGetValue(targetId, out var existing)
+            ? existing.DisplayName
+            : targetId;
+        var savedConfig = _main.Config;
+        var existsOnDisk = savedConfig is not null && savedConfig.Scenes.ContainsKey(targetId);
+        var message = existsOnDisk
+            ? BuildDeleteConfirmationMessage(targetId, displayName, savedConfig, HasUnsavedChanges)
+            : $"确定要移除未保存的场景草稿 '{displayName}' ({targetId}) 吗？该草稿尚未写入磁盘。";
+
+        if (!_confirmDelete("确认删除场景", message))
+        {
+            return;
+        }
+
+        try
+        {
+            IsBusy = true;
+            RaiseCommandStates();
+
+            if (!existsOnDisk)
+            {
+                _workingScenes.Remove(targetId);
+                SceneIds.Remove(targetId);
+                if (SceneIds.Count > 0)
+                {
+                    SelectedSceneId = SceneIds[0];
+                }
+                else
+                {
+                    SelectedSceneId = null;
+                    ClearEditor();
+                }
+
+                HasUnsavedChanges = !_workingScenes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    .SetEquals(savedConfig?.Scenes.Keys ?? []);
+                SetStatus($"已移除未保存的场景草稿 '{targetId}'。", isError: false);
+                return;
+            }
+
+            // Always remove from the persisted config so unrelated dirty drafts are never written accidentally.
+            var removeResult = SceneConfigEditor.RemoveScene(savedConfig!, targetId);
+            if (!removeResult.IsValid || removeResult.Value is null)
+            {
+                SetStatus($"删除失败: {removeResult.Error}", isError: true);
+                return;
+            }
+
+            var updated = removeResult.Value;
+            var validationError = ValidateConfig(updated);
+            if (validationError is not null)
+            {
+                SetStatus($"校验失败，未删除: {validationError}", isError: true);
+                return;
+            }
+
+            await _services.Repository.SaveAsync(_services.ConfigPath, updated, CancellationToken.None).ConfigureAwait(true);
+            _main.ApplyConfigFromEditor(updated);
+            SetStatus($"已删除场景 '{targetId}'（{displayName}）并保存到 {_services.ConfigPath}。", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"删除场景失败: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            IsBusy = false;
+            RaiseCommandStates();
+        }
+    }
+
+    private static bool ConfirmDeleteWithDialog(string title, string message) =>
+        System.Windows.MessageBox.Show(
+            message,
+            title,
+            System.Windows.MessageBoxButton.YesNo,
+            System.Windows.MessageBoxImage.Warning,
+            System.Windows.MessageBoxResult.No) == System.Windows.MessageBoxResult.Yes;
+
     private async Task AddCapturedSceneAsync()
     {
         if (IsBusy)
@@ -809,6 +958,7 @@ public sealed class ScenesViewModel : ObservableObject
     {
         SaveCommand.RaiseCanExecuteChanged();
         RevertCommand.RaiseCanExecuteChanged();
+        DeleteSceneCommand.RaiseCanExecuteChanged();
         AddCapturedSceneCommand.RaiseCanExecuteChanged();
         SetVolumeNullCommand.RaiseCanExecuteChanged();
         AddDisplayCommand.RaiseCanExecuteChanged();

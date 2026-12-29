@@ -19,11 +19,20 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="选择场景: " VerticalAlignment="Center" Margin="0,0,8,0" />
                     <ComboBox Width="240" ItemsSource="{Binding SceneIds}" SelectedItem="{Binding SelectedSceneId, Mode=TwoWay}" />
+                    <Button Content="删除场景" Command="{Binding DeleteSceneCommand}" Margin="12,0,0,0"
+                            Foreground="{DynamicResource DangerBrush}" />
                     <TextBlock Text="{Binding SaveHintText}" Style="{DynamicResource SecondaryTextStyle}" VerticalAlignment="Center" Margin="16,0,0,0" />
                 </StackPanel>
             </Border>
 
-            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16">
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,12"
+                    Visibility="{Binding HasNoScene, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="当前没有已配置场景。请在下方「新增 / 录制当前快照场景」中采集新场景。"
+                           Style="{DynamicResource SecondaryTextStyle}" TextWrapping="Wrap" />
+            </Border>
+
+            <Border Style="{DynamicResource CardBorderStyle}" Margin="0,0,0,16"
+                    Visibility="{Binding HasSelectedScene, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <TextBlock Text="基本字段" Style="{DynamicResource SectionTitleStyle}" />
                     <Grid>

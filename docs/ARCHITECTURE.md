@@ -1,8 +1,8 @@
 # scene-switch 系统架构与契约设计（ARCHITECTURE.md）
 
-> **文档状态**：现行架构基线（已对齐 ADR-0003 改造后的代码现状）  
-> **更新日期**：2026-12-25  
-> **前置依据**：[PRD.md](PRD.md) · [PRD-V2.md](PRD-V2.md) · [SPIKE.md](SPIKE.md) · [ADR-0001](adr/0001-tech-stack-dotnet-json-wpf.md) · [ADR-0002](adr/0002-wpf-native-dwm-host-and-paths.md) · [ADR-0003](adr/0003-architecture-deepening-and-cli-tray-retirement.md) · [GLOSSARY.md](../GLOSSARY.md)
+> **文档状态**：现行架构基线（已对齐 ADR-0003 / ADR-0004 改造后的代码现状）  
+> **更新日期**：2026-12-29  
+> **前置依据**：[PRD.md](PRD.md) · [PRD-V2.md](PRD-V2.md) · [SPIKE.md](SPIKE.md) · [ADR-0001](adr/0001-tech-stack-dotnet-json-wpf.md) · [ADR-0002](adr/0002-wpf-native-dwm-host-and-paths.md) · [ADR-0003](adr/0003-architecture-deepening-and-cli-tray-retirement.md) · [ADR-0004](adr/0004-scene-deletion.md) · [GLOSSARY.md](../GLOSSARY.md)
 
 ---
 
@@ -32,7 +32,7 @@ scene-switch.sln
 │   │   ├── Config/                    # System.Text.Json 配置仓库（schema_version 校验/迁移）与默认路径收敛
 │   │   └── Logging/                   # 结构化 JSONL 日志与历史读取（JsonlTransitionLogger / JsonlTransitionHistoryReader）
 │   ├── SceneSwitch.Cli/               # 纯控制台脚本/排障入口（引用 Application + Infrastructure，无托盘/热键）
-│   │   ├── Program.cs                 # 命令分发：list / apply / audio-list / display-list / capture / --help
+│   │   ├── Program.cs                 # 命令分发：list / apply / audio-list / display-list / capture / delete / --help
 │   │   ├── CliInspectionCommands.cs   # 只读显示/音频发现视图
 │   │   ├── CliReportFormatter.cs      # 切换报告与退出码格式化
 │   │   ├── ConsoleConfirmationPrompt.cs # 控制台确认提示
@@ -271,8 +271,8 @@ stateDiagram-v2
 
 ### 6.1 可执行入口现状
 
-- **`SceneSwitch.Cli`（纯控制台脚本/排障入口）**：实际支持命令 `list`、`apply`、`audio-list`、`display-list`、`capture` 与 `--help`；**无 `status` 与 `tray` 子命令**，不承载托盘常驻与全局热键。
-- **`SceneSwitch.Desktop`（日常入口）**：WPF 外壳完整实现，接管托盘常驻、全局热键（`GlobalHotkeyHost`）、置顶确认弹窗（`PendingConfirmWindow` / `PendingConfirmSession`）与四页配置面板；支持 `--config`、`--log-file`、`--minimized` 启动参数。
+- **`SceneSwitch.Cli`（纯控制台脚本/排障入口）**：实际支持命令 `list`、`apply`、`audio-list`、`display-list`、`capture`、`delete` 与 `--help`；**无 `status` 与 `tray` 子命令**，不承载托盘常驻与全局热键。其中 `delete <scene-id> [--config <path>]` 直接删除指定场景并原子写盘（无需交互确认；参数缺失、场景不存在或配置错误输出至 `stderr` 并返回退出码 `2`，成功返回 `0`）。
+- **`SceneSwitch.Desktop`（日常入口）**：WPF 外壳完整实现，接管托盘常驻、全局热键（`GlobalHotkeyHost`）、置顶确认弹窗（`PendingConfirmWindow` / `PendingConfirmSession`）与四页配置面板；支持 `--config`、`--log-file`、`--minimized` 启动参数。其中 `ScenesView` 支持编辑、采集新增以及「删除场景」（二次确认后立即原子写盘，并通过 `MainViewModel.ApplyConfigFromEditor` 自动刷新总览、设置页、托盘菜单与全局热键）；全链路支持删除任意场景（含最后一个场景及 `bedroom-office` / `livingroom-game`）并在 0 场景或缺省标准场景时安全降级。
 
 ---
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using SceneSwitch.Application;
+using SceneSwitch.Application.Scenes;
 using SceneSwitch.Cli;
 using SceneSwitch.Cli.Mock;
 using SceneSwitch.Domain.Contracts;
@@ -36,6 +37,9 @@ try
 
         case "capture":
             return await RunCaptureAsync(args[1..]);
+
+        case "delete":
+            return await RunDeleteAsync(args[1..]);
 
         default:
             Console.Error.WriteLine($"Unknown command: '{args[0]}'.");
@@ -104,6 +108,11 @@ static async Task<int> RunListAsync(string[] args)
 
     Console.WriteLine(source);
     Console.WriteLine($"  schema_version: {config.SchemaVersion}");
+    if (config.Scenes.Count == 0)
+    {
+        Console.WriteLine("  (no scenes configured)");
+    }
+
     foreach (var scene in config.Scenes.Values)
     {
         var confirmText = scene.RequireConfirm
@@ -430,6 +439,54 @@ static async Task<int> RunCaptureAsync(string[] args)
     return 0;
 }
 
+static async Task<int> RunDeleteAsync(string[] args)
+{
+    if (args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine("Missing required <scene-id> argument.");
+        PrintUsage();
+        return 2;
+    }
+
+    var sceneId = args[0];
+    string? configPath = null;
+    for (var i = 1; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "--config":
+                configPath = ReadOptionValue(args, ref i, "--config");
+                break;
+            default:
+                Console.Error.WriteLine($"Unknown option: '{args[i]}'.");
+                PrintUsage();
+                return 2;
+        }
+    }
+
+    var path = SceneConfigPaths.Resolve(configPath);
+    var repository = new JsonSceneRepository();
+    var config = await repository.LoadAsync(path, CancellationToken.None);
+
+    var targetName = config.Scenes.TryGetValue(sceneId.Trim(), out var existing)
+        ? existing.DisplayName
+        : sceneId.Trim();
+    var removeResult = SceneConfigEditor.RemoveScene(config, sceneId);
+    if (!removeResult.IsValid || removeResult.Value is null)
+    {
+        Console.Error.WriteLine($"Scene '{sceneId.Trim()}' not found in '{Path.GetFullPath(path)}'. Run 'list' to see available scenes.");
+        return 2;
+    }
+
+    var updated = removeResult.Value;
+    await repository.SaveAsync(path, updated, CancellationToken.None);
+
+    Console.WriteLine($"Deleted scene '{sceneId.Trim()}' ({targetName}).");
+    Console.WriteLine($"  remaining scenes : {updated.Scenes.Count}");
+    Console.WriteLine($"  written to       : {Path.GetFullPath(path)}");
+    return 0;
+}
+
 static SceneConfigFile CreateEmptyConfig() =>
     new(
         SchemaVersion: 1,
@@ -464,10 +521,11 @@ static void PrintUsage()
     Console.WriteLine("  audio-list");
     Console.WriteLine("  display-list [--config <path>]");
     Console.WriteLine("  capture <scene-id> [--output <path>] [--display-name <name>]");
+    Console.WriteLine("  delete <scene-id> [--config <path>]");
     Console.WriteLine("  --help");
     Console.WriteLine();
     Console.WriteLine("Config paths:");
-    Console.WriteLine("  Default config : %LOCALAPPDATA%\\scene-switch\\scenes.json (used by list, apply, capture)");
+    Console.WriteLine("  Default config : %LOCALAPPDATA%\\scene-switch\\scenes.json (used by list, apply, capture, delete)");
     Console.WriteLine("  Default log    : %LOCALAPPDATA%\\scene-switch\\logs\\transitions.jsonl");
     Console.WriteLine("  --config <path> overrides the default config path for the command.");
     Console.WriteLine($"  Resolved on this machine: {SceneConfigPaths.DefaultConfigPath}");

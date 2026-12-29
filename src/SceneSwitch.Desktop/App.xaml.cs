@@ -188,8 +188,16 @@ public partial class App : System.Windows.Application
         }
 
         var warnings = new List<string>();
-        RegisterSwitchHotkey(BedroomHotkeyName, BedroomSceneId, config.Hotkeys.SwitchBedroom, warnings);
-        RegisterSwitchHotkey(LivingroomHotkeyName, LivingroomSceneId, config.Hotkeys.SwitchLivingroom, warnings);
+        if (config.Scenes.ContainsKey(BedroomSceneId))
+        {
+            RegisterSwitchHotkey(BedroomHotkeyName, BedroomSceneId, config.Hotkeys.SwitchBedroom, warnings);
+        }
+
+        if (config.Scenes.ContainsKey(LivingroomSceneId))
+        {
+            RegisterSwitchHotkey(LivingroomHotkeyName, LivingroomSceneId, config.Hotkeys.SwitchLivingroom, warnings);
+        }
+
         if (warnings.Count > 0)
         {
             var warningText = string.Join(" ", warnings);
